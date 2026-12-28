@@ -1,0 +1,23 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
+    function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.token.email)); }
+    function mine(uid) { return signedIn() && request.auth.uid == uid; }
+
+    // قائمة التيم: بتتعمل يدويًا من لوحة Firebase. العميل يقرا إيميله بس.
+    match /admins/{email} {
+      allow read: if signedIn() && request.auth.token.email == email;
+      allow write: if false;
+    }
+    match /items/{id}     { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /sections/{id}  { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /lectures/{id}  { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /profiles/{uid} { allow read: if isAdmin() || mine(uid); allow write: if mine(uid); }
+    match /threads/{uid} {
+      allow read, write: if isAdmin() || mine(uid);
+      match /msgs/{id} { allow read, write: if isAdmin() || mine(uid); }
+    }
+    match /data/users/{uid}/{docId} { allow read, write: if mine(uid); }
+  }
+}
