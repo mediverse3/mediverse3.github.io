@@ -7,5 +7,10 @@ export const firebaseConfig = {
   messagingSenderId: "345090201406",
   appId: "1:345090201406:web:96a618eaa6ef1cab82be6f"
 };
+// رفع الملفات المباشر عبر Cloudinary (مجاني). املأي القيمتين بعد إنشاء الحساب.
+export const cloudinary = {
+  cloudName: "PASTE_CLOUD_NAME",
+  uploadPreset: "PASTE_UNSIGNED_PRESET"
+};
 // true = رفع الصور والملفات والفيديو (محتاج تفعيل Cloud Storage). false = لينكات فقط.
 export const enableUploads = false;

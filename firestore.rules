@@ -16,7 +16,12 @@ service cloud.firestore {
     match /profiles/{uid} { allow read: if isAdmin() || mine(uid); allow write: if mine(uid); }
     match /threads/{uid} {
       allow read, write: if isAdmin() || mine(uid);
-      match /msgs/{id} { allow read, write: if isAdmin() || mine(uid); }
+      match /msgs/{id} {
+        allow read: if isAdmin() || mine(uid);
+        allow create: if isAdmin() || (mine(uid) && request.resource.data.from == 'student');
+        allow update: if isAdmin();
+        allow delete: if isAdmin() || (mine(uid) && resource.data.from == 'student');
+      }
     }
     match /data/users/{uid}/{docId} { allow read, write: if mine(uid); }
   }

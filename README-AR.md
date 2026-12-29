@@ -36,3 +36,8 @@
 - لو الدخول بالـ popup فشل على الموبايل، الموقع بيجرب redirect لوحده.
 - في Firebase Hosting، لازم الدومين يكون ضمن **Authentication > Settings > Authorized domains** (web.app مضاف تلقائيًا).
 - روابط الملفات المرفوعة بتفضل شغالة لأي حد معاه اللينك.
+
+## رفع الملفات (Cloudinary + فولدر files)
+- أي ملف لحد ١٠ ميجا: من صفحة Owner > File / image / video / link > اختاري الملف. (محتاج Cloud name و Upload preset في firebase-config.js)
+- أي ملف أكبر: ارفعيه في فولدر `files` على GitHub، وبعدين الصقي لينكه في Owner كـ link.
+- تسمية مقترحة: الموديول - النوع - المحاضرة (مثال: HIC - Summary - L1).

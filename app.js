@@ -12,10 +12,67 @@ var I={
  home:'<svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9a1 1 0 01-1 1h-4v-6H9v6H5a1 1 0 01-1-1z"/></svg>',
  chat:'<svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>'
 };
-var state={mod:'home',tab:null,subj:null,sec:'',dmId:null,o:{mod:'HIC',tab:'Exam',subj:'',sec:'',kind:'quiz',title:'',text:'',newSec:'',file:null,link:''}};
-var authState='loading',storageOn=false,authName='',username='',gate=false,gateMsg='',items=[],sections=[],lectures=[],assets=null,loaded=false,failed=false,db=null,user=null,me=null,isAdmin=false,names={};
-var threads=[],msgs=[],unsubMsgs=null,msgsFor=null;
-var openIt={},qa={},fc={},scores={};
+var state={mod:'home',tab:null,subj:null,sec:'',dmId:null,o:{mod:'HIC',tab:'Exam',subj:'',sec:'',kind:'quiz',minutes:'',title:'',text:'',newSec:'',file:null,link:''}};
+var authState='loading',storageOn=false,authName='',authEmail='',username='',gate=false,gateMsg='',items=[],sections=[],lectures=[],assets=null,loaded=false,failed=false,db=null,user=null,me=null,isAdmin=false,names={};
+var threads=[],msgs=[],unsubMsgs=null,msgsFor=null,profs=[],myThread=null,scoresReady=false,profAt=0,lastSync='',notifInit=false,lastNotif=0;
+var seenMap={};
+function seenKey(){return 'mv_seen_'+me}
+function loadSeen(){try{seenMap=JSON.parse(localStorage.getItem(seenKey())||'{}')||{}}catch(e){seenMap={}}}
+function saveSeen(){try{localStorage.setItem(seenKey(),JSON.stringify(seenMap))}catch(e){}}
+function unreadList(){
+  if(isAdmin)return threads.filter(function(t){return t.lastFrom==='student'&&(t.lastAt||0)>(seenMap[t.id]||0)});
+  return myThread&&myThread.lastFrom==='team'&&(myThread.lastAt||0)>(seenMap[me]||0)?[myThread]:[];
+}
+function markSeen(){
+  if(state.mod!=='dm'||document.hidden)return;
+  var ch=false;
+  if(isAdmin){if(state.dmId){var t=threads.filter(function(x){return x.id===state.dmId})[0];if(t&&(t.lastAt||0)>(seenMap[t.id]||0)){seenMap[t.id]=t.lastAt;ch=true}}}
+  else if(myThread&&(myThread.lastAt||0)>(seenMap[me]||0)){seenMap[me]=myThread.lastAt;ch=true}
+  if(ch)saveSeen();
+}
+function notifyNew(){
+  var u=unreadList(),n=u.length;
+  try{document.title=(n?'('+n+') ':'')+'Mediverse'}catch(e){}
+  if(!notifInit){notifInit=true;u.forEach(function(t){lastNotif=Math.max(lastNotif,t.lastAt||0)});return}
+  u.forEach(function(t){
+    if((t.lastAt||0)<=lastNotif)return;lastNotif=t.lastAt;
+    if(state.mod==='dm'&&!document.hidden&&(!isAdmin||state.dmId===t.id))return;
+    try{if('Notification' in window&&Notification.permission==='granted')new Notification(isAdmin?'New message from @'+(t.u||'student'):'New reply from the team',{body:(t.last||'').slice(0,100),icon:'icon-192.png'})}catch(e){}
+  });
+}
+function ago(ts){if(!ts)return '—';var m=Math.round((Date.now()-ts)/60000);if(m<2)return 'just now';if(m<60)return m+' min ago';var h=Math.round(m/60);if(h<24)return h+' h ago';var d=Math.round(h/24);return d+(d===1?' day ago':' days ago')}
+function progress(){
+  var qz=items.filter(function(i){return i.kind==='quiz'}),done=0,sum=0;
+  qz.forEach(function(q){var s=scores[q.id];if(s&&s.total){done++;sum+=s.best/s.total}});
+  var tq=qz.length,acc=done?Math.round(sum/done*100):0,pct=tq?Math.round(done/tq*100):0,ov=Math.round(pct*acc/100);
+  var lvl=!done?'Not started':ov<25?'Beginner':ov<50?'Intermediate':ov<75?'Advanced':'Expert';
+  return{done:done,tq:tq,acc:acc,pct:pct,lvl:lvl};
+}
+function syncProfile(force){
+  if(!db||!me||!loaded||!scoresReady)return;
+  var key=username;
+  if(!force&&key===lastSync)return;
+  lastSync=key;
+  db.doc('profiles/'+me).set({u:username||'',email:(authEmail||'').toLowerCase(),n:authName||'',at:profAt||Date.now(),seen:Date.now()}).catch(function(){});
+}
+function myProgressHtml(){
+  var p=progress();
+  return '<div class="panel"><h2 style="margin-top:0">My progress <span class="lvl">'+esc(p.lvl)+'</span></h2><div class="by">Quizzes done '+p.done+' / '+p.tq+' · accuracy '+p.acc+'% · only you can see this</div><div class="bar"><i style="width:'+Math.min(100,p.pct)+'%"></i></div></div>';
+}
+function studentsHtml(){
+  var now=Date.now(),act=profs.filter(function(p){return now-(p.seen||0)<7*864e5}).length;
+  var h='<div class="panel"><h2 style="margin-top:0">Students</h2><div class="stats"><div><b>'+profs.length+'</b><span>Signed in so far</span></div><div><b>'+act+'</b><span>Active in last 7 days</span></div></div>';
+  if(!profs.length)return h+'<div class="empty"><span>No one has signed in yet.</span></div></div>';
+  profs.slice().sort(function(a,b){return (b.seen||0)-(a.seen||0)}).forEach(function(p){
+    h+='<div class="stu"><div style="min-width:0"><b dir="auto">'+(p.u?'@'+esc(p.u):'(no username yet)')+'</b><br><span class="by" dir="ltr">'+esc(p.email||'no email yet')+(p.n?' · '+esc(p.n):'')+'</span><br><span class="by">Last seen '+ago(p.seen)+'</span></div></div>';
+  });
+  return h+'</div>';
+}
+var openIt={},qa={},fc={},scores={},tm={},tmI=null;
+function fmtT(x){x=Math.max(0,Math.round(x/1000));var m=Math.floor(x/60),r=x%60;return m+':'+(r<10?'0':'')+r}
+function tmState(it){var t=tm[it.id];if(!t)return null;var lim=(+it.minutes||0)*60000,now=t.end||Date.now(),el=now-t.start;if(lim&&el>=lim){t.end=t.end||(t.start+lim);el=lim}return{lim:lim,el:el,over:!!lim&&el>=lim,fin:!!t.end}}
+function tmTick(){var ch=false;document.querySelectorAll('[data-tmr]').forEach(function(n){var it=items.filter(function(x){return x.id===n.dataset.tmr})[0];if(!it)return;var t=tmState(it);if(!t)return;if(t.fin){if(t.over)ch=true;return}n.textContent=t.lim?'⏱ '+fmtT(t.lim-t.el):'⏱ '+fmtT(t.el);n.classList.toggle('low',!!t.lim&&t.lim-t.el<60000)});if(ch)render()}
+function tmStart(id){tm[id]={start:Date.now(),end:0};if(!tmI)tmI=setInterval(tmTick,500)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function count(m){return items.filter(function(i){return i.mod===m}).length}
 function secsFor(m,t){return sections.filter(function(x){return x.mod===m&&x.tab===t})}
@@ -63,7 +120,7 @@ var FORMAT={
  quiz:'Paste questions. Separate each question with a blank line:\n\nQ: Which cells secrete HCl?\nA) Chief cells\nB) Parietal cells\nC) G cells\nD) Mucous neck cells\nAnswer: B\nWhy: Parietal cells secrete HCl and intrinsic factor.',
  cards:'One card per line, front and back separated by :: \n\nParietal cells :: HCl + intrinsic factor\nChief cells :: Pepsinogen',
  note:'Write the note text. Line breaks are kept.',
- media:'Attach a file and/or paste a link (a YouTube video, a Drive file, any https link). Photos over 1.5 MB are shrunk automatically. Files and videos up to 32 MB. The text box is an optional caption.'
+ media:'Attach a file and/or paste a link (a YouTube video, a Drive file, any https link). Photos over 1.5 MB are shrunk automatically. Files up to 10 MB. For bigger files, put them in the repo files folder and paste the link. The text box is an optional caption.'
 };
 
 /* ---------- views ---------- */
@@ -72,27 +129,30 @@ function nav(){
   var list=[['home','Home',I.home],['dm','Direct Messages',I.chat]];
   if(isAdmin)list.push(['owner','Owner',I.doc]);
   list=list.concat(MODULES.map(function(m){return[m,m,I.doc]}));
-  list.forEach(function(t){h+='<button data-m="'+t[0]+'"'+(state.mod===t[0]?' aria-current="page"':'')+'>'+t[2]+t[1]+'</button>'});
+  var un=unreadList().length;
+  list.forEach(function(t){h+='<button data-m="'+t[0]+'"'+(state.mod===t[0]?' aria-current="page"':'')+'>'+t[2]+t[1]+(t[0]==='dm'&&un?'<span class="bdg" aria-label="'+un+' unread">'+un+'</span>':'')+'</button>'});
   var el=document.getElementById('tabs');el.innerHTML=h;
   var c=el.querySelector('[aria-current]');if(c&&c.scrollIntoView)c.scrollIntoView({inline:'center',block:'nearest'});
 }
 function delBtn(id,kind){return isAdmin?'<button class="del" data-a="del" data-kind="'+kind+'" data-id="'+esc(id)+'">Delete</button>':''}
 function metaLine(it){return '<span class="by">'+(it.subj?esc(it.subj)+' · ':'')+esc(it.day||'')+'</span>'}
 function quizHtml(it){
-  var qs=it.questions||[],ans=(qa[it.id]||{}),open=!!openIt[it.id],best=scores[it.id];
-  var h='<div class="card"><div class="qhead"><div style="min-width:0"><h3 dir="auto">'+esc(it.title)+'</h3><span class="by">Quiz · '+qs.length+' questions · </span>'+metaLine(it)+(best?'<br><span class="by">Your best: '+best.best+' / '+best.total+'</span>':'')+'</div><div style="display:flex;gap:4px"><button class="add sm" data-a="toggle" data-id="'+esc(it.id)+'">'+(open?'Close':'Start')+'</button>'+delBtn(it.id,'item')+'</div></div>';
+  var qs=it.questions||[],ans=(qa[it.id]||{}),open=!!openIt[it.id],best=scores[it.id],T=open?tmState(it):null;
+  var h='<div class="card"><div class="qhead"><div style="min-width:0"><h3 dir="auto">'+esc(it.title)+'</h3><span class="by">Quiz · '+qs.length+' questions'+(+it.minutes?' · '+it.minutes+' min':'')+' · </span>'+metaLine(it)+(best?'<br><span class="by">Your best: '+best.best+' / '+best.total+'</span>':'')+'</div><div style="display:flex;gap:4px"><button class="add sm" data-a="toggle" data-id="'+esc(it.id)+'">'+(open?'Close':'Start')+'</button>'+delBtn(it.id,'item')+'</div></div>';
   if(open){
-    var done=0,right=0;
+    var done=0,right=0,lock=!!(T&&T.over);
+    if(T)h+='<div class="tmr" data-tmr="'+esc(it.id)+'">'+(T.lim?'⏱ '+fmtT(T.lim-T.el):'⏱ '+fmtT(T.el))+'</div>';
     qs.forEach(function(q,qi){
       var c=ans[qi];if(c!=null){done++;if(c===q.a)right++}
       h+='<div class="q"><b dir="auto">'+(qi+1)+'. '+esc(q.q)+'</b>';
       q.o.forEach(function(o,oi){
         var cls='opt';if(c!=null){if(oi===q.a)cls+=' ok';else if(oi===c)cls+=' bad'}
-        h+='<button class="'+cls+'" dir="auto" data-a="opt" data-id="'+esc(it.id)+'" data-q="'+qi+'" data-o="'+oi+'"'+(c!=null?' disabled':'')+'>'+String.fromCharCode(65+oi)+') '+esc(o)+'</button>'});
+        h+='<button class="'+cls+'" dir="auto" data-a="opt" data-id="'+esc(it.id)+'" data-q="'+qi+'" data-o="'+oi+'"'+(c!=null||lock?' disabled':'')+'>'+String.fromCharCode(65+oi)+') '+esc(o)+'</button>'});
       if(c!=null&&q.w)h+='<div class="why" dir="auto">'+esc(q.w)+'</div>';
       h+='</div>';
     });
-    h+='<div class="score"><span>'+(done===qs.length?'Score: '+right+' / '+qs.length:done+' of '+qs.length+' answered')+'</span><button class="ghost" data-a="reset" data-id="'+esc(it.id)+'">Restart</button></div>';
+    if(T&&!T.fin&&done===qs.length){tm[it.id].end=Date.now();T=tmState(it)}
+    h+='<div class="score"><span>'+(lock?'⏰ Time is up · Score: '+right+' / '+qs.length+' ('+(qs.length-done)+' unanswered)':done===qs.length?'Score: '+right+' / '+qs.length+(T?' · Time '+fmtT(T.el):''):done+' of '+qs.length+' answered')+'</span><button class="ghost" data-a="reset" data-id="'+esc(it.id)+'">Restart</button></div>';
   }
   return h+'</div>';
 }
@@ -129,7 +189,7 @@ function itemHtml(it){return it.kind==='quiz'?quizHtml(it):it.kind==='cards'?car
 
 function ownerHtml(){
   var o=state.o,secs=secsFor(o.mod,o.tab);
-  var h='<h1>Owner</h1><p class="sub">Add interactive content to any module, study tab and inner tab.</p>';
+  var h='<h1>Owner</h1><p class="sub">Add interactive content to any module, study tab and inner tab.</p>'+studentsHtml();
   h+='<div class="panel"><h2 style="margin-top:0">Add content</h2><form id="of"><div class="row3">'+
    '<select id="o-mod" aria-label="Module">'+opts(MODULES,o.mod)+'</select>'+
    '<select id="o-tab" aria-label="Study tab">'+opts(STUDY,o.tab)+'</select>'+
@@ -138,7 +198,7 @@ function ownerHtml(){
    (o.sec==='__new'?'<input id="o-newsec" placeholder="Inner tab name" maxlength="60" dir="auto" value="'+esc(o.newSec)+'" required>':'')+
    '<select id="o-kind" aria-label="Content type">'+Object.keys(KINDS).map(function(k){return'<option value="'+k+'"'+(o.kind===k?' selected':'')+'>'+KINDS[k]+'</option>'}).join('')+'</select></div>'+
    '<input id="ti" placeholder="Title" required dir="auto" maxlength="140" value="'+esc(o.title)+'">'+
-   '<div class="hint">'+esc(FORMAT[o.kind])+'</div>'+
+   '<div class="hint">'+esc(FORMAT[o.kind])+'</div>'+(o.kind==='quiz'?'<input id="o-min" type="number" min="0" max="300" inputmode="numeric" placeholder="Time limit in minutes (optional)" value="'+esc(o.minutes)+'">':'')+
    (o.kind==='media'?(storageOn?'<input id="o-file" type="file" accept="image/*,video/mp4,video/webm,application/pdf,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.zip" aria-label="File">':'')+'<input id="o-link" type="url" placeholder="https:// link (YouTube, Drive…)" dir="ltr" value="'+esc(o.link)+'">':'')+'<textarea id="tx" style="min-height:'+(o.kind==='media'?'70':'160')+'px" dir="auto"'+(o.kind==='media'?' placeholder="Caption (optional)"':' required')+'>'+esc(o.text)+'</textarea>'+
    '<div class="by" id="pv">'+esc(previewText())+'</div>'+
    '<button class="add" id="addb" type="submit">Add for the batch</button><div class="by" id="msg" role="status"></div></form></div>';
@@ -151,9 +211,12 @@ function ownerHtml(){
     h+='<div class="by" style="margin-top:10px">'+esc(it.mod)+' › '+esc(it.tab)+esc(sn)+(it.subj?' › '+esc(it.subj):'')+'</div>'+itemHtml(it)});
   return h+'</div>';
 }
-function msgHtml(m,mine){return '<div class="m'+(mine?' me':'')+'" dir="auto"><small>'+(m.from==='team'?'Team':'Student')+'</small>'+esc(m.text)+'</div>'}
+function msgHtml(m,mine){
+  var can=m.id&&(isAdmin||m.from==='student');
+  return '<div class="m'+(mine?' me':'')+'" dir="auto"><small>'+(m.from==='team'?'Team':'Student')+'</small>'+esc(m.text)+(can?'<button type="button" class="mdel" data-a="delmsg" data-id="'+esc(m.id)+'" aria-label="Delete message">Delete</button>':'')+'</div>'}
 function dmHtml(){
   var h='<h1>Direct Messages</h1>';
+  if(('Notification' in window)&&Notification.permission==='default')h+='<div class="row"><button class="ghost" data-a="alerts">🔔 Turn on alerts for new messages</button></div>';
   if(!db)return h+'<p class="sub">'+(failed?'Could not connect.':'Connecting…')+'</p>';
   if(!isAdmin){
     h+='<p class="sub">Write to the team. Replies appear here under "Team".</p><div class="panel"><div class="msgs" id="thread">';
@@ -169,7 +232,7 @@ function dmHtml(){
   if(state.dmId){
     h+='<div class="panel"><h2 style="margin-top:0">'+esc((function(){var t=threads.filter(function(x){return x.id===state.dmId})[0];return t&&t.u?'@'+t.u:(names[state.dmId]||'Student')})())+'</h2><div class="msgs" id="thread">';
     msgs.forEach(function(m){h+=msgHtml(m,m.from==='team')});
-    h+='</div><form id="dmf"><textarea id="dmt" placeholder="Reply as Team" dir="auto" required></textarea><button class="add" type="submit">Reply as Team</button><div class="by" id="msg" role="status"></div></form></div>';
+    h+='</div><div class="row"><button type="button" class="ghost" data-a="delthread">Delete whole conversation</button></div><form id="dmf"><textarea id="dmt" placeholder="Reply as Team" dir="auto" required></textarea><button class="add" type="submit">Reply as Team</button><div class="by" id="msg" role="status"></div></form></div>';
   }
   return h;
 }
@@ -213,16 +276,17 @@ function gateHtml(){
    (gateMsg&&/view-only/.test(gateMsg)?'<button class="ghost" style="margin-top:10px" data-a="skipgate">Continue as viewer</button>':'')+'</div>';
 }
 function render(){
+  var sob=document.getElementById('signout');if(sob)sob.hidden=authState!=='in';
   var wb=document.getElementById('who');if(wb){wb.hidden=!username;wb.textContent=username?'@'+username:''}
   if(authState==='loading'){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML='<div class="empty" style="padding:60px 0"><span>Loading…</span></div>';return}
   if(authState==='out'){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML=signinHtml();return}
   if(gate){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML=gateHtml();return}
-  nav();var v=document.getElementById('view'),h='';
+  markSeen();nav();notifyNew();var v=document.getElementById('view'),h='';
   if(state.mod==='home'){
     h='<h1>Mediverse</h1><p class="sub">Open a module to practise with the batch\'s quizzes and cards.</p><h2>Modules</h2><div class="grid">';
     MODULES.forEach(function(m){var n=count(m);
       h+='<button class="mod" data-a="open" data-id="'+m+'"><div class="t">'+m+I.doc+'</div><div class="n">'+(!loaded?(failed?'Not connected':'Loading…'):(n?n+(n===1?' item':' items'):'No items yet'))+'</div></button>'});
-    h+='</div><button class="dm" data-a="open" data-id="dm">'+I.doc+'<div><b>Direct Messages</b><span>Message the team</span></div></button>';
+    h+='</div>'+(loaded&&scoresReady?myProgressHtml():'')+'<button class="dm" data-a="open" data-id="dm">'+I.doc+'<div><b>Direct Messages'+(unreadList().length?' <span class="bdg">'+unreadList().length+' new</span>':'')+'</b><span>Message the team</span></div></button>';
   }else if(state.mod==='owner'&&isAdmin)h=ownerHtml();
   else if(state.mod==='dm')h=dmHtml();
   else h=moduleHtml();
@@ -236,6 +300,7 @@ document.addEventListener('click',function(e){
   var b=e.target.closest('[data-a],[data-m],#theme,#who,#gsign,#signout');if(!b)return;
   if(b.dataset.m){go(b.dataset.m);return}
   if(b.id==='gsign'){var sm=document.getElementById('smsg');sm.textContent='Opening Google…';FB.signIn().catch(function(err){sm.textContent='Sign-in failed. '+((err&&err.message)||'')});return}
+  if(b.id==='signout'){if(confirm('Sign out of Mediverse?'))FB.signOut().then(function(){location.reload()}).catch(function(){location.reload()});return}
   if(b.id==='who'){gate=true;gateMsg='';render();var u=document.getElementById('un');if(u)u.focus();return}
   if(b.id==='theme'){var r=document.documentElement,dark=r.dataset.theme?r.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;r.dataset.theme=dark?'light':'dark';return}
   var a=b.dataset.a,id=b.dataset.id;
@@ -244,23 +309,28 @@ document.addEventListener('click',function(e){
   else if(a==='tab'){state.tab=id;state.sec='';render()}
   else if(a==='subj'){state.subj=state.subj===id?null:id;render()}
   else if(a==='sec'){state.sec=id;render()}
-  else if(a==='toggle'){openIt[id]=!openIt[id];render()}
+  else if(a==='toggle'){openIt[id]=!openIt[id];if(openIt[id])tmStart(id);else delete tm[id];render()}
   else if(a==='opt'){
     var it=items.filter(function(x){return x.id===id})[0];if(!it)return;
-    var st=qa[id]=qa[id]||{};st[+b.dataset.q]=+b.dataset.o;
+    var tt=tmState(it);if(tt&&tt.over)return;var st=qa[id]=qa[id]||{};st[+b.dataset.q]=+b.dataset.o;
     var n=it.questions.length,done=0,right=0;
     it.questions.forEach(function(q,qi){if(st[qi]!=null){done++;if(st[qi]===q.a)right++}});
-    if(done===n)saveScore(id,right,n);
+    if(done===n){saveScore(id,right,n);if(tm[id]&&!tm[id].end)tm[id].end=Date.now()}
     render();
   }
-  else if(a==='reset'){qa[id]={};render()}
+  else if(a==='reset'){qa[id]={};tmStart(id);render()}
   else if(a==='flip'){var f=fc[id]=fc[id]||{i:0,flip:false};f.flip=!f.flip;render()}
   else if(a==='next'||a==='prev'){var f2=fc[id]=fc[id]||{i:0,flip:false},it2=items.filter(function(x){return x.id===id})[0],n2=(it2&&it2.cards.length)||1;f2.i=(f2.i+(a==='next'?1:n2-1))%n2;f2.flip=false;render()}
+  else if(a==='alerts'){try{Notification.requestPermission().then(function(){render()})}catch(e){}}
   else if(a==='thr'){state.dmId=id;watchThread(id);render()}
   else if(a==='addhere'){state.o.mod=state.mod;state.o.tab=state.tab;state.o.subj=state.subj||'';state.o.sec=state.sec;go('owner')}
   else if(a==='dellec'){
     if(b.dataset.armed!=='1'){b.dataset.armed='1';b.dataset.label=b.textContent;b.textContent='Tap again to delete';setTimeout(function(){if(b.isConnected){b.dataset.armed='';b.textContent=b.dataset.label}},3000);return}
     lectures.filter(function(x){return x.mod===state.mod&&x.name===id}).forEach(function(x){db.doc('lectures/'+x.id).delete().catch(function(){})});state.subj=null;
+  }
+  else if(a==='delmsg'||a==='delthread'){
+    if(b.dataset.armed!=='1'){b.dataset.armed='1';b.dataset.label=b.textContent;b.textContent='Tap again to delete';setTimeout(function(){if(b.isConnected){b.dataset.armed='';b.textContent=b.dataset.label}},3000);return}
+    if(a==='delmsg')deleteMsg(id);else deleteThread();
   }
   else if(a==='del'||a==='delsec'){
     if(b.dataset.armed!=='1'){b.dataset.armed='1';b.dataset.label=b.textContent;b.textContent='Tap again to delete';setTimeout(function(){if(b.isConnected){b.dataset.armed='';b.textContent=b.dataset.label}},3000);return}
@@ -287,7 +357,8 @@ document.addEventListener('change',function(e){
 });
 document.addEventListener('input',function(e){
   var i=e.target.id,o=state.o;
-  if(i==='ti')o.title=e.target.value;
+  if(i==='o-min')o.minutes=e.target.value;
+  else if(i==='ti')o.title=e.target.value;
   else if(i==='tx'){o.text=e.target.value;var p=document.getElementById('pv');if(p)p.textContent=previewText()}
   else if(i==='o-newsec')o.newSec=e.target.value;
   else if(i==='o-link'){o.link=e.target.value;var p2=document.getElementById('pv');if(p2)p2.textContent=previewText()}
@@ -311,7 +382,7 @@ function saveUsername(){
   if(!/^[\p{L}\p{N}_.]{3,20}$/u.test(n)){m.textContent='Use 3 to 20 letters, numbers, dots or underscores.';return}
   if(!db||!me){gateMsg='You are view-only here, so a username cannot be saved.';render();return}
   m.textContent='Saving…';
-  db.doc('profiles/'+me).set({u:n,at:Date.now()}).then(function(){username=n;gate=false;gateMsg='';render()})
+  db.doc('profiles/'+me).set({u:n,email:(authEmail||'').toLowerCase(),n:authName||'',at:profAt||Date.now(),seen:Date.now()}).then(function(){username=n;gate=false;gateMsg='';lastSync='';profAt=profAt||Date.now();render();syncProfile(true)})
    .catch(function(){gateMsg='You have view-only access, so a username cannot be saved.';render()});
 }
 function setMsg(t){var m=document.getElementById('msg');if(m)m.textContent=t}
@@ -319,7 +390,7 @@ function addContent(){
   var o=state.o,btn=document.getElementById('addb');if(!db)return;
   var doc={mod:o.mod,tab:o.tab,subj:o.subj||'',kind:o.kind,title:o.title.trim(),by:me||'',at:Date.now(),day:new Date().toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})};
   if(!doc.title){setMsg('Add a title.');return}
-  if(o.kind==='quiz'){var r=parseQuiz(o.text);if(!r.qs.length){setMsg('No valid questions found. Check the format above.');return}doc.questions=r.qs}
+  if(o.kind==='quiz'){var r=parseQuiz(o.text);if(!r.qs.length){setMsg('No valid questions found. Check the format above.');return}doc.questions=r.qs;if(+o.minutes>0)doc.minutes=Math.min(300,Math.round(+o.minutes))}
   else if(o.kind==='cards'){var c=parseCards(o.text);if(!c.cs.length){setMsg('No valid cards found. Use "front :: back" on each line.');return}doc.cards=c.cs}
   else if(o.kind==='media'){
     var lk=(o.link||'').trim();
@@ -340,12 +411,12 @@ function addContent(){
     if(o.kind!=='media'||!o.file)return null;
     setMsg('Preparing file…');
     return shrinkImage(o.file).then(function(f){
-      if(f.size>32*1048576)throw new Error('That file is '+fmt(f.size)+'. The limit is 32 MB. Compress the video first.');
+      var lim=assets.maxBytes||32*1048576;if(f.size>lim)throw new Error('That file is '+fmt(f.size)+'. The limit here is '+fmt(lim)+'. For bigger files put them in the repo files folder and paste the link.');
       setMsg('Uploading '+fmt(f.size)+(f.size<o.file.size?' (shrunk from '+fmt(o.file.size)+')':'')+'…');
       return assets.upload(f).then(function(a){doc.assetId=a.id;doc.url=a.url;doc.fileName=f.name;doc.fileType=a.contentType||f.type||'';doc.size=f.size});
     });
   }).then(function(){return db.collection('items').add(doc)})
-   .then(function(){o.title='';o.text='';o.newSec='';o.file=null;o.link='';render();setMsg('Added to '+doc.mod+' › '+doc.tab+'.')})
+   .then(function(){o.title='';o.minutes='';o.text='';o.newSec='';o.file=null;o.link='';render();setMsg('Added to '+doc.mod+' › '+doc.tab+'.')})
    .catch(function(err){btn.disabled=false;setMsg((err&&err.message)||'Could not save. Check that you are an editor.')});
 }
 function shrinkImage(file){return new Promise(function(res){
@@ -365,6 +436,7 @@ function saveScore(id,right,total){
   scores[id]={best:best,total:total};
   var all={};for(var k in scores)all[k]=scores[k];
   db.doc('data/users/'+me+'/scores').set(all).catch(function(){});
+  syncProfile();
 }
 function watchThread(id){
   if(msgsFor===id)return;
@@ -372,9 +444,33 @@ function watchThread(id){
   msgs=[];msgsFor=id;
   if(!db||!id)return;
   unsubMsgs=db.collection('threads/'+id+'/msgs').orderBy('at','asc').onSnapshot(function(snap){
-    msgs=snap.docs.map(function(d){return d.data()});softRender();
+    msgs=snap.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});softRender();
     var t=document.getElementById('thread');if(t)t.scrollTop=t.scrollHeight;
   },function(){});
+}
+function threadId(){return isAdmin?state.dmId:me}
+function refreshThreadMeta(tid,left){
+  if(!left.length)return db.doc('threads/'+tid).delete();
+  var l=left[left.length-1],t=threads.filter(function(x){return x.id===tid})[0]||{};
+  return db.doc('threads/'+tid).set({last:(l.text||'').slice(0,200),lastFrom:l.from,lastAt:l.at||Date.now(),n:isAdmin?(t.n||''):authName,u:isAdmin?(t.u||''):username});
+}
+function deleteMsg(mid){
+  var tid=threadId();if(!db||!tid||!mid)return;
+  var m=msgs.filter(function(x){return x.id===mid})[0];
+  if(!m||(!isAdmin&&m.from!=='student'))return;
+  var left=msgs.filter(function(x){return x.id!==mid});
+  db.doc('threads/'+tid+'/msgs/'+mid).delete()
+   .then(function(){return refreshThreadMeta(tid,left)})
+   .then(function(){setMsg('Deleted.')})
+   .catch(function(){setMsg('Could not delete.')});
+}
+function deleteThread(){
+  var tid=threadId();if(!db||!tid||!isAdmin)return;
+  var ids=msgs.map(function(x){return x.id}).filter(Boolean);
+  Promise.all(ids.map(function(i){return db.doc('threads/'+tid+'/msgs/'+i).delete()}))
+   .then(function(){return db.doc('threads/'+tid).delete()})
+   .then(function(){state.dmId='';watchThread('');render()})
+   .catch(function(){setMsg('Could not delete the conversation.')});
 }
 function sendDm(){
   var ta=document.getElementById('dmt'),text=ta.value.trim();if(!text||!db)return;
@@ -397,18 +493,20 @@ render();
 FB.start(async function(info){
   if(!info){authState='out';me=null;isAdmin=false;render();return}
   try{
-    me=info.uid;authName=info.name||'';isAdmin=info.admin;db=FB.db;assets=FB.storage;storageOn=!!assets;
+    me=info.uid;authName=info.name||'';authEmail=info.email||'';loadSeen();isAdmin=info.admin;db=FB.db;assets=FB.storage;storageOn=!!assets;
     authState='in';
-    try{var ps=await db.doc('profiles/'+me).get();if(ps.exists&&ps.data().u)username=ps.data().u;else gate=true}catch(e){}
+    try{var ps=await db.doc('profiles/'+me).get();if(ps.exists){profAt=ps.data().at||0;}if(ps.exists&&ps.data().u)username=ps.data().u;else gate=true}catch(e){}
     render();
     var timer=setTimeout(function(){if(!loaded){failed=true;render()}},10000);
     db.collection('items').orderBy('at','desc').onSnapshot(function(snap){
       clearTimeout(timer);loaded=true;failed=false;
-      items=snap.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});softRender();
+      items=snap.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});softRender();syncProfile();
     },function(){clearTimeout(timer);failed=true;render()});
     db.collection('sections').orderBy('at','asc').onSnapshot(function(snap){sections=snap.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});softRender()},function(){});
     db.collection('lectures').orderBy('at','asc').onSnapshot(function(snap){lectures=snap.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});softRender()},function(){});
-    db.doc('data/users/'+me+'/scores').onSnapshot(function(s){if(s.exists){var d=s.data();for(var k in d)scores[k]=d[k];softRender()}},function(){});
+    db.doc('data/users/'+me+'/scores').onSnapshot(function(s){if(s.exists){var d=s.data();for(var k in d)scores[k]=d[k]}scoresReady=true;softRender();syncProfile()},function(){scoresReady=true});
+    if(!isAdmin)db.doc('threads/'+me).onSnapshot(function(s){myThread=s.exists?Object.assign({},s.data(),{id:me}):null;softRender()},function(){});
+    if(isAdmin)db.collection('profiles').onSnapshot(function(sn){profs=sn.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});softRender()},function(){});
     if(isAdmin){db.collection('threads').orderBy('lastAt','desc').onSnapshot(function(sn){threads=sn.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});softRender()},function(){})}
     render();
   }catch(e){failed=true;render()}

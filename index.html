@@ -75,12 +75,45 @@ input:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px soli
 .thumb{max-width:100%;max-height:420px;border-radius:8px;margin-top:8px;display:block}.vid{width:100%;max-height:420px;border-radius:8px;margin-top:8px;background:#000}.file{display:inline-block;margin-top:8px;font-weight:600;color:var(--accent);overflow-wrap:anywhere}.chip-user{border:1px solid var(--line);background:var(--card);border-radius:99px;padding:5px 12px;font-size:12px;font-weight:600;color:var(--accent);max-width:40vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gate{max-width:380px;margin:40px auto 0;text-align:center}.gate img{width:96px;height:96px;border-radius:50%}.gate form{margin-top:14px;text-align:left}.note{font-size:11px;color:var(--muted);margin-top:12px}
 @media (prefers-reduced-motion:no-preference){.panel,.grid{animation:in .18s ease-out}@keyframes in{from{opacity:.4;transform:translateY(3px)}}}
 .yt{width:100%;aspect-ratio:16/9;border:0;border-radius:8px;margin-top:8px;display:block}
+
+.icon-btn[hidden]{display:none}.m{position:relative}.mdel{display:block;margin:4px 0 0 auto;border:0;background:transparent;color:inherit;opacity:.6;font-size:10px;padding:2px 4px;text-decoration:underline;cursor:pointer}.mdel:hover,.mdel:focus-visible{opacity:1}
+/* ===== Motion ===== */
+.mod,.pill,.card,.opt,.add,.ghost,button{transition:transform .18s cubic-bezier(.2,.8,.2,1),box-shadow .2s,background-color .2s,border-color .2s,color .2s,outline-color .2s}
+nav.tabs button{transition:background-color .2s,color .2s,transform .15s}
+@media (prefers-reduced-motion:no-preference){
+ .mod{animation:rise .45s cubic-bezier(.2,.8,.2,1) both}
+ .grid .mod:nth-child(1){animation-delay:.02s}.grid .mod:nth-child(2){animation-delay:.07s}.grid .mod:nth-child(3){animation-delay:.12s}.grid .mod:nth-child(4){animation-delay:.17s}.grid .mod:nth-child(5){animation-delay:.22s}.grid .mod:nth-child(6){animation-delay:.27s}.grid .mod:nth-child(7){animation-delay:.32s}.grid .mod:nth-child(8){animation-delay:.37s}.grid .mod:nth-child(9){animation-delay:.42s}
+ @keyframes rise{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
+ .mod:hover{transform:translateY(-3px);box-shadow:0 8px 20px rgba(40,40,90,.16)}
+ .mod:active,.opt:active:not(:disabled),button:active{transform:scale(.97)}
+ nav.tabs button:hover{transform:translateY(-1px)}
+ nav.tabs button[aria-current="page"]{animation:pop .28s cubic-bezier(.2,.9,.3,1.3)}
+ @keyframes pop{from{transform:scale(.88)}to{transform:scale(1)}}
+ .card{animation:rise .35s cubic-bezier(.2,.8,.2,1) both}
+ .q{animation:rise .3s ease-out both}
+ .opt.ok{animation:okpulse .5s ease-out}
+ @keyframes okpulse{0%{transform:scale(1)}40%{transform:scale(1.03);box-shadow:0 0 0 6px color-mix(in srgb,var(--ok) 25%,transparent)}100%{transform:scale(1);box-shadow:0 0 0 0 transparent}}
+ .opt.bad{animation:shake .38s ease-in-out}
+ @keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(3px)}}
+ .m{animation:msgin .25s ease-out both}
+ @keyframes msgin{from{opacity:0;transform:translateY(8px) scale(.96)}to{opacity:1;transform:none}}
+ .gate img,header.bar img{animation:float 4.5s ease-in-out infinite}
+ @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+ header.bar img{animation-duration:6s}
+ .dot{animation:blink 1.8s ease-in-out infinite}
+ @keyframes blink{0%,100%{transform:scale(1)}50%{transform:scale(1.18)}}
+}
+.tmr{position:sticky;top:0;z-index:2;margin:8px 0;padding:6px 12px;border-radius:10px;background:var(--card,Canvas);border:1px solid currentColor;font-weight:700;width:max-content}.tmr.low{color:#c0392b}
+.bdg{display:inline-block;margin-left:6px;min-width:18px;padding:1px 6px;border-radius:99px;background:#e53935;color:#fff;font-size:11px;font-weight:700;line-height:16px;text-align:center}
+.stats{display:flex;gap:10px;margin-bottom:8px}.stats div{flex:1;background:var(--bg,transparent);border:1px solid var(--line,#8884);border-radius:10px;padding:8px 10px}.stats b{display:block;font-size:22px}.stats span{font-size:11px;color:var(--muted)}
+.stu{padding:10px 0;border-top:1px solid var(--line,#8883)}.lvl{font-size:11px;font-weight:700;padding:1px 8px;border-radius:99px;background:var(--accent);color:#fff;margin-inline-start:4px}.bar{height:6px;border-radius:99px;background:#8883;margin-top:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent);border-radius:99px}
 </style></head><body>
 <div class="wrap">
   <header class="bar">
     <img class="logo" src="logo.png" alt="Mediverse MNU logo" width="34" height="34">
     <div class="brand">Mediverse</div>
     <button class="chip-user" id="who" hidden aria-label="Change username"></button>
+    <button class="icon-btn" id="signout" hidden aria-label="Sign out" title="Sign out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg></button>
     <button class="icon-btn" id="theme" aria-label="Toggle dark mode"><svg viewBox="0 0 24 24"><path d="M21 13A9 9 0 1111 3a7 7 0 0010 10z"/></svg></button>
   </header>
   <nav class="tabs" id="tabs" aria-label="Modules"></nav>

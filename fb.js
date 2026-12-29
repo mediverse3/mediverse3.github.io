@@ -1,4 +1,7 @@
-import { firebaseConfig, enableUploads } from './firebase-config.js';
+import * as CFG from './firebase-config.js';
+const firebaseConfig = CFG.firebaseConfig, enableUploads = CFG.enableUploads;
+const CLD = CFG.cloudinary || {};
+const cldOn = !!(CLD.cloudName && CLD.uploadPreset && !/PASTE/.test(CLD.cloudName + CLD.uploadPreset));
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signOut }
   from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
@@ -31,7 +34,24 @@ const db = {
 };
 
 let storageApi = null;
+function cloudinaryApi() {
+  return {
+    maxBytes: 10 * 1048576,
+    upload: async file => {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('upload_preset', CLD.uploadPreset);
+      fd.append('folder', 'mediverse');
+      const r = await fetch('https://api.cloudinary.com/v1_1/' + encodeURIComponent(CLD.cloudName) + '/auto/upload', { method: 'POST', body: fd });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.secure_url) throw new Error((j.error && j.error.message) || 'Upload failed. Check the Cloudinary settings.');
+      return { id: j.public_id || '', url: j.secure_url, contentType: file.type };
+    },
+    delete: async () => {}
+  };
+}
 async function loadStorage() {
+  if (cldOn) return cloudinaryApi();
   if (!enableUploads) return null;
   const m = await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js');
   const st = m.getStorage(app);
