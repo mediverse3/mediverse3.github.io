@@ -1,5 +1,7 @@
 import {FB} from './fb.js';
 
+function X(m){return m==='HIC'?'SMU':m==='SMU'?'HIC':m}
+function XM(d){var o=Object.assign({},d.data(),{id:d.id});if(o.mod)o.mod=X(o.mod);return o}
 var MODULES=['HIC','GIT','CVS','IPC 3','IPC 2','RRS','SMU','HEM'];
 var STUDY=['Exam','Flashcards','Progress','Mistakes','Transcripts','Explanations','Summaries','Doctor Notes','Book','Portfolio','Practical'];
 var SUBJECTS=['Anatomy','Histology','Physiology','Biochemistry','Pathology','Microbiology','Parasitology','Pharmacology'];
@@ -57,7 +59,7 @@ function syncProfile(force){
 }
 function myProgressHtml(){
   var p=progress();
-  return '<div class="panel"><h2 style="margin-top:0">My progress <span class="lvl">'+esc(p.lvl)+'</span></h2><div class="by">Quizzes done '+p.done+' / '+p.tq+' · accuracy '+p.acc+'% · only you can see this</div><div class="bar"><i style="width:'+Math.min(100,p.pct)+'%"></i></div></div>';
+  return '<div class="panel"><h2 style="margin-top:0">My progress <span class="lvl">'+esc(p.lvl)+'</span></h2><div class="by">Quizzes done '+p.done+' / '+p.tq+' · accuracy '+p.acc+'% · only you can see this</div><div class="pbar"><i style="width:'+Math.min(100,p.pct)+'%"></i></div></div>';
 }
 function studentsHtml(){
   var now=Date.now(),act=profs.filter(function(p){return now-(p.seen||0)<7*864e5}).length;
@@ -370,11 +372,11 @@ document.addEventListener('submit',function(e){
   else if(id==='of')addContent();
   else if(id==='lf'){
     var ln=document.getElementById('ln').value.trim();if(!ln||!db)return;
-    db.collection('lectures').add({mod:state.mod,name:ln,at:Date.now()}).then(function(){state.subj=ln;render()}).catch(function(){});
+    db.collection('lectures').add({mod:X(state.mod),name:ln,at:Date.now()}).then(function(){state.subj=ln;render()}).catch(function(){});
   }
   else if(id==='sf'){
     var n=document.getElementById('sn').value.trim();if(!n||!db)return;
-    db.collection('sections').add({mod:state.mod,tab:state.tab,name:n,at:Date.now()}).then(function(r){state.sec=r.id;render()}).catch(function(){});
+    db.collection('sections').add({mod:X(state.mod),tab:state.tab,name:n,at:Date.now()}).then(function(r){state.sec=r.id;render()}).catch(function(){});
   }
 });
 function saveUsername(){
@@ -388,7 +390,7 @@ function saveUsername(){
 function setMsg(t){var m=document.getElementById('msg');if(m)m.textContent=t}
 function addContent(){
   var o=state.o,btn=document.getElementById('addb');if(!db)return;
-  var doc={mod:o.mod,tab:o.tab,subj:o.subj||'',kind:o.kind,title:o.title.trim(),by:me||'',at:Date.now(),day:new Date().toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})};
+  var doc={mod:X(o.mod),tab:o.tab,subj:o.subj||'',kind:o.kind,title:o.title.trim(),by:me||'',at:Date.now(),day:new Date().toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})};
   if(!doc.title){setMsg('Add a title.');return}
   if(o.kind==='quiz'){var r=parseQuiz(o.text);if(!r.qs.length){setMsg('No valid questions found. Check the format above.');return}doc.questions=r.qs;if(+o.minutes>0)doc.minutes=Math.min(300,Math.round(+o.minutes))}
   else if(o.kind==='cards'){var c=parseCards(o.text);if(!c.cs.length){setMsg('No valid cards found. Use "front :: back" on each line.');return}doc.cards=c.cs}
@@ -405,7 +407,7 @@ function addContent(){
   var secP=Promise.resolve(o.sec==='__new'?null:o.sec);
   if(o.sec==='__new'){
     var nm=(o.newSec||'').trim();if(!nm){setMsg('Name the new inner tab.');btn.disabled=false;return}
-    secP=db.collection('sections').add({mod:o.mod,tab:o.tab,name:nm,at:Date.now()}).then(function(r){return r.id});
+    secP=db.collection('sections').add({mod:X(o.mod),tab:o.tab,name:nm,at:Date.now()}).then(function(r){return r.id});
   }
   secP.then(function(sid){doc.sec=sid||'';o.sec=doc.sec;
     if(o.kind!=='media'||!o.file)return null;
@@ -416,7 +418,7 @@ function addContent(){
       return assets.upload(f).then(function(a){doc.assetId=a.id;doc.url=a.url;doc.fileName=f.name;doc.fileType=a.contentType||f.type||'';doc.size=f.size});
     });
   }).then(function(){return db.collection('items').add(doc)})
-   .then(function(){o.title='';o.minutes='';o.text='';o.newSec='';o.file=null;o.link='';render();setMsg('Added to '+doc.mod+' › '+doc.tab+'.')})
+   .then(function(){o.title='';o.minutes='';o.text='';o.newSec='';o.file=null;o.link='';render();setMsg('Added to '+o.mod+' › '+doc.tab+'.')})
    .catch(function(err){btn.disabled=false;setMsg((err&&err.message)||'Could not save. Check that you are an editor.')});
 }
 function shrinkImage(file){return new Promise(function(res){
@@ -500,10 +502,10 @@ FB.start(async function(info){
     var timer=setTimeout(function(){if(!loaded){failed=true;render()}},10000);
     db.collection('items').orderBy('at','desc').onSnapshot(function(snap){
       clearTimeout(timer);loaded=true;failed=false;
-      items=snap.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});softRender();syncProfile();
+      items=snap.docs.map(XM);softRender();syncProfile();
     },function(){clearTimeout(timer);failed=true;render()});
-    db.collection('sections').orderBy('at','asc').onSnapshot(function(snap){sections=snap.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});softRender()},function(){});
-    db.collection('lectures').orderBy('at','asc').onSnapshot(function(snap){lectures=snap.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});softRender()},function(){});
+    db.collection('sections').orderBy('at','asc').onSnapshot(function(snap){sections=snap.docs.map(XM);softRender()},function(){});
+    db.collection('lectures').orderBy('at','asc').onSnapshot(function(snap){lectures=snap.docs.map(XM);softRender()},function(){});
     db.doc('data/users/'+me+'/scores').onSnapshot(function(s){if(s.exists){var d=s.data();for(var k in d)scores[k]=d[k]}scoresReady=true;softRender();syncProfile()},function(){scoresReady=true});
     if(!isAdmin)db.doc('threads/'+me).onSnapshot(function(s){myThread=s.exists?Object.assign({},s.data(),{id:me}):null;softRender()},function(){});
     if(isAdmin)db.collection('profiles').onSnapshot(function(sn){profs=sn.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});softRender()},function(){});
