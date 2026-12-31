@@ -14,6 +14,7 @@ service cloud.firestore {
     match /sections/{id}  { allow read: if signedIn(); allow write: if isAdmin(); }
     match /lectures/{id}  { allow read: if signedIn(); allow write: if isAdmin(); }
     match /profiles/{uid} { allow read: if isAdmin() || mine(uid); allow write: if mine(uid); }
+    match /activity/{uid} { allow read: if isAdmin() || mine(uid); allow write: if mine(uid); }
     match /threads/{uid} {
       allow read, write: if isAdmin() || mine(uid);
       match /msgs/{id} {

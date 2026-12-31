@@ -16,6 +16,7 @@ var I={
 };
 var state={mod:'home',tab:null,subj:null,sec:'',dmId:null,o:{mod:'HIC',tab:'Exam',subj:'',sec:'',kind:'quiz',minutes:'',title:'',text:'',newSec:'',file:null,link:''}};
 var authState='loading',storageOn=false,authName='',authEmail='',username='',gate=false,gateMsg='',items=[],sections=[],lectures=[],assets=null,loaded=false,failed=false,db=null,user=null,me=null,isAdmin=false,names={};
+var act={visits:0,last:0,log:[]},actReady=false,actT=null,openAct={},acts={};
 var threads=[],msgs=[],unsubMsgs=null,msgsFor=null,profs=[],myThread=null,scoresReady=false,profAt=0,lastSync='',notifInit=false,lastNotif=0;
 var seenMap={};
 function seenKey(){return 'mv_seen_'+me}
@@ -57,16 +58,44 @@ function syncProfile(force){
   lastSync=key;
   db.doc('profiles/'+me).set({u:username||'',email:(authEmail||'').toLowerCase(),n:authName||'',at:profAt||Date.now(),seen:Date.now()}).catch(function(){});
 }
+function logAct(t){
+  if(isAdmin||!db||!me||!actReady)return;
+  var l=act.log,now=Date.now();
+  if(l.length&&l[0].t===t&&now-l[0].at<60000)return;
+  l.unshift({at:now,t:String(t).slice(0,120)});if(l.length>60)l.length=60;
+  clearTimeout(actT);actT=setTimeout(saveAct,3000);
+}
+function saveAct(){
+  if(isAdmin||!db||!me||!actReady)return;
+  act.last=Date.now();
+  db.doc('activity/'+me).set({u:username||'',visits:act.visits,last:act.last,log:act.log}).catch(function(){});
+}
+function initAct(){
+  if(isAdmin||actReady)return;
+  db.doc('activity/'+me).get().then(function(s){
+    if(s.exists){var d=s.data();act.visits=d.visits||0;act.last=d.last||0;act.log=Array.isArray(d.log)?d.log:[]}
+    actReady=true;
+    if(Date.now()-act.last>30*60000){act.visits++;logAct('Signed in')}
+    saveAct();
+  }).catch(function(){});
+}
+window.addEventListener('pagehide',function(){if(actT){clearTimeout(actT);actT=null;saveAct()}});
+function fmtAt(ts){try{return new Date(ts).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}catch(e){return ''}}
 function myProgressHtml(){
   var p=progress();
-  return '<div class="panel"><h2 style="margin-top:0">My progress <span class="lvl">'+esc(p.lvl)+'</span></h2><div class="by">Quizzes done '+p.done+' / '+p.tq+' · accuracy '+p.acc+'% · only you can see this</div><div class="pbar"><i style="width:'+Math.min(100,p.pct)+'%"></i></div></div>';
+  return '<div class="panel"><h2 style="margin-top:0">My progress <span class="lvl">'+esc(p.lvl)+'</span></h2><div class="by">Quizzes done '+p.done+' / '+p.tq+' · accuracy '+p.acc+'% · only you can see this<br>The team can see how often you visit and which sections you open.</div><div class="pbar"><i style="width:'+Math.min(100,p.pct)+'%"></i></div></div>';
+}
+function actHtml(id){
+  var a=acts[id],l=(a&&a.log)||[];
+  if(!l.length)return '<div class="by" style="padding:0 0 8px">No activity recorded yet.</div>';
+  return '<div class="actl">'+l.slice(0,40).map(function(e){return '<div><span class="by" dir="ltr">'+esc(fmtAt(e.at))+'</span> <span dir="auto">'+esc(e.t)+'</span></div>'}).join('')+'</div>';
 }
 function studentsHtml(){
   var now=Date.now(),act=profs.filter(function(p){return now-(p.seen||0)<7*864e5}).length;
   var h='<div class="panel"><h2 style="margin-top:0">Students</h2><div class="stats"><div><b>'+profs.length+'</b><span>Signed in so far</span></div><div><b>'+act+'</b><span>Active in last 7 days</span></div></div>';
   if(!profs.length)return h+'<div class="empty"><span>No one has signed in yet.</span></div></div>';
   profs.slice().sort(function(a,b){return (b.seen||0)-(a.seen||0)}).forEach(function(p){
-    h+='<div class="stu"><div style="min-width:0"><b dir="auto">'+(p.u?'@'+esc(p.u):'(no username yet)')+'</b><br><span class="by" dir="ltr">'+esc(p.email||'no email yet')+(p.n?' · '+esc(p.n):'')+'</span><br><span class="by">Last seen '+ago(p.seen)+'</span></div></div>';
+    h+='<div class="stu" style="display:flex;gap:8px;align-items:flex-start;justify-content:space-between"><div style="min-width:0"><b dir="auto">'+(p.u?'@'+esc(p.u):'(no username yet)')+'</b><br><span class="by" dir="ltr">'+esc(p.email||'no email yet')+(p.n?' · '+esc(p.n):'')+'</span><br><span class="by">Last seen '+ago(p.seen)+' · '+((acts[p.id]&&acts[p.id].visits)||0)+' visits</span></div><button class="add sm" data-a="stuact" data-id="'+esc(p.id)+'">'+(openAct[p.id]?'Hide':'Activity')+'</button></div>'+(openAct[p.id]?actHtml(p.id):'');
   });
   return h+'</div>';
 }
@@ -295,7 +324,7 @@ function render(){
   v.innerHTML=h;
 }
 function softRender(){var a=document.activeElement;if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&document.getElementById('view').contains(a))return;render()}
-function go(m){state.mod=m;state.tab=null;state.subj=null;state.sec='';if(m==='dm'&&!isAdmin&&me)watchThread(me);render();window.scrollTo(0,0)}
+function go(m){logAct('Opened '+(m==='dm'?'Direct Messages':m==='owner'?'Owner page':m));state.mod=m;state.tab=null;state.subj=null;state.sec='';if(m==='dm'&&!isAdmin&&me)watchThread(me);render();window.scrollTo(0,0)}
 
 /* ---------- events ---------- */
 document.addEventListener('click',function(e){
@@ -311,7 +340,8 @@ document.addEventListener('click',function(e){
   else if(a==='tab'){state.tab=id;state.sec='';render()}
   else if(a==='subj'){state.subj=state.subj===id?null:id;render()}
   else if(a==='sec'){state.sec=id;render()}
-  else if(a==='toggle'){openIt[id]=!openIt[id];if(openIt[id])tmStart(id);else delete tm[id];render()}
+  else if(a==='toggle'){openIt[id]=!openIt[id];if(openIt[id]){tmStart(id);var ti=items.filter(function(x){return x.id===id})[0];if(ti)logAct('Opened '+(ti.kind==='quiz'?'quiz':ti.kind==='cards'?'flashcards':'item')+': '+ti.title)}else delete tm[id];render()}
+  else if(a==='stuact'){openAct[id]=!openAct[id];render()}
   else if(a==='opt'){
     var it=items.filter(function(x){return x.id===id})[0];if(!it)return;
     var tt=tmState(it);if(tt&&tt.over)return;var st=qa[id]=qa[id]||{};st[+b.dataset.q]=+b.dataset.o;
@@ -436,6 +466,7 @@ function saveScore(id,right,total){
   if(!db||!me)return;
   var prev=scores[id],best=prev?Math.max(prev.best,right):right;
   scores[id]={best:best,total:total};
+  var qi=items.filter(function(x){return x.id===id})[0];logAct('Finished quiz: '+(qi?qi.title:id)+' — '+right+'/'+total);
   var all={};for(var k in scores)all[k]=scores[k];
   db.doc('data/users/'+me+'/scores').set(all).catch(function(){});
   syncProfile();
@@ -475,6 +506,7 @@ function deleteThread(){
    .catch(function(){setMsg('Could not delete the conversation.')});
 }
 function sendDm(){
+  logAct('Sent a message to the team');
   var ta=document.getElementById('dmt'),text=ta.value.trim();if(!text||!db)return;
   var id=isAdmin?state.dmId:me;if(!id)return;
   var from=isAdmin?'team':'student',now=Date.now();
@@ -508,6 +540,8 @@ FB.start(async function(info){
     db.collection('lectures').orderBy('at','asc').onSnapshot(function(snap){lectures=snap.docs.map(XM);softRender()},function(){});
     db.doc('data/users/'+me+'/scores').onSnapshot(function(s){if(s.exists){var d=s.data();for(var k in d)scores[k]=d[k]}scoresReady=true;softRender();syncProfile()},function(){scoresReady=true});
     if(!isAdmin)db.doc('threads/'+me).onSnapshot(function(s){myThread=s.exists?Object.assign({},s.data(),{id:me}):null;softRender()},function(){});
+    initAct();
+    if(isAdmin)db.collection('activity').onSnapshot(function(sn){acts={};sn.docs.forEach(function(d){acts[d.id]=d.data()});softRender()},function(){});
     if(isAdmin)db.collection('profiles').onSnapshot(function(sn){profs=sn.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});softRender()},function(){});
     if(isAdmin){db.collection('threads').orderBy('lastAt','desc').onSnapshot(function(sn){threads=sn.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});softRender()},function(){})}
     render();
