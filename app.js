@@ -317,7 +317,7 @@ function render(){
     h='<h1>Mediverse</h1><p class="sub">Open a module to practise with the batch\'s quizzes and cards.</p><h2>Modules</h2><div class="grid">';
     MODULES.forEach(function(m){var n=count(m);
       h+='<button class="mod" data-a="open" data-id="'+m+'"><div class="t">'+m+I.doc+'</div><div class="n">'+(!loaded?(failed?'Not connected':'Loading…'):(n?n+(n===1?' item':' items'):'No items yet'))+'</div></button>'});
-    h+='</div>'+(loaded&&scoresReady?myProgressHtml():'')+'<button class="dm" data-a="open" data-id="dm">'+I.doc+'<div><b>Direct Messages'+(unreadList().length?' <span class="bdg">'+unreadList().length+' new</span>':'')+'</b><span>Message the team</span></div></button>';
+    h+='</div>'+(loaded&&scoresReady?myProgressHtml():'')+'<button class="dm" data-a="open" data-id="dm">'+'<svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"/></svg>'+'<div><b>Direct Messages'+(unreadList().length?' <span class="bdg">'+unreadList().length+' new</span>':'')+'</b><span>Message the team</span></div></button>';
   }else if(state.mod==='owner'&&isAdmin)h=ownerHtml();
   else if(state.mod==='dm')h=dmHtml();
   else h=moduleHtml();
