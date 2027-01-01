@@ -5,7 +5,7 @@ function XM(d){var o=Object.assign({},d.data(),{id:d.id});if(o.mod)o.mod=X(o.mod
 var MODULES=['HIC','GIT','CVS','IPC 3','IPC 2','RRS','SMU','HEM'];
 var STUDY=['Exam','Flashcards','Progress','Mistakes','Transcripts','Explanations','Summaries','Doctor Notes','Book','Portfolio','Practical','Formatives','Extras','Previous Years','Schedule'];
 var SUBJECTS=['Anatomy','Histology','Physiology','Biochemistry','Pathology','Microbiology','Parasitology','Pharmacology'];
-var KINDS={quiz:'Interactive quiz',cards:'Flashcards',note:'Note card',media:'File / image / video / link'};
+var KINDS={quiz:'Interactive quiz',cards:'Flashcards',note:'Note card',media:'File / image / video / link',poll:'Poll'};
 var LEC_MODS=['IPC 2','IPC 3','HIC'];
 function isLec(m){return LEC_MODS.indexOf(m)>=0}
 function fmt(n){return n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB'}
@@ -17,6 +17,84 @@ var I={
 var state={mod:'home',tab:null,subj:null,sec:'',dmId:null,o:{mod:'HIC',tab:'Exam',subj:'',sec:'',kind:'quiz',minutes:'',title:'',text:'',newSec:'',file:null,link:''}};
 var authState='loading',storageOn=false,authName='',authEmail='',username='',gate=false,gateMsg='',items=[],sections=[],lectures=[],assets=null,loaded=false,failed=false,db=null,user=null,me=null,isAdmin=false,names={};
 var bl={},blockedMe=false;
+var notices=[],nseen=0,pv={},inkBuf={},inkSaved={},inkTool={c:'#101D32'},inkDrawing=false;
+function nsKey(){return 'mv_nseen_'+me}
+function loadNs(){try{nseen=+localStorage.getItem(nsKey())||0}catch(e){nseen=0}}
+function newNotices(){return isAdmin?0:notices.filter(function(n){return (n.at||0)>nseen}).length}
+function markNotices(){
+  if(state.mod!=='notif'||document.hidden||isAdmin||!notices.length)return;
+  var mx=Math.max.apply(null,notices.map(function(n){return n.at||0}));
+  if(mx>nseen){nseen=mx;try{localStorage.setItem(nsKey(),String(mx))}catch(e){}}
+}
+function sendNotice(t,b,kind){if(!db||!isAdmin)return Promise.resolve();return db.collection('notices').add({t:t,b:b||'',kind:kind||'manual',by:username||'team',at:Date.now()}).catch(function(){})}
+function fdate(t){try{return new Date(t).toLocaleString([], {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}catch(e){return ''}}
+function noticesHtml(){
+  var h='<h1>Notifications</h1><p class="sub">'+(isAdmin?'Announcements you send appear here for every student. New content you add is announced automatically.':'Announcements from the team and new content on the platform.')+'</p>';
+  if(isAdmin)h+='<div class="panel"><form id="nf"><input id="nt" placeholder="Title" maxlength="100" dir="auto" required><textarea id="nb" placeholder="Message (optional)" maxlength="600" dir="auto" style="min-height:70px"></textarea><button class="add" type="submit">Send to all students</button><div class="by" id="nmsg" role="status"></div></form></div>';
+  h+='<div class="panel" style="padding-top:4px">';
+  if(!notices.length)h+='<div class="empty"><b>No notifications yet</b><span>Announcements will show up here.</span></div>';
+  notices.slice(0,80).forEach(function(n){
+    h+='<div class="nt'+((n.at||0)>nseenShow&&!isAdmin?' new':'')+'"><b dir="auto">'+(n.kind==='auto'?'🆕 ':'📣 ')+esc(n.t)+'</b>'+(n.b?'<div dir="auto" style="white-space:pre-wrap">'+esc(n.b)+'</div>':'')+'<span class="tm">'+fdate(n.at)+'</span>'+(isAdmin?' <button class="del" data-a="delnotice" data-id="'+esc(n.id)+'">Delete</button>':'')+'</div>'});
+  return h+'</div>';
+}
+var nseenShow=0;
+function pollLoad(it){
+  if(!db||!me||pv[it.id])return;
+  pv[it.id]={loading:true,my:null,c:{}};
+  Promise.all([db.doc('pollvotes/'+it.id+'_'+me).get(),db.doc('pollcounts/'+it.id).get()]).then(function(r){
+    pv[it.id]={my:r[0].exists?r[0].data().o:null,c:r[1].exists?r[1].data():{}};render()
+  }).catch(function(){pv[it.id]={my:null,c:{},err:1};render()});
+}
+function pollHtml(it){
+  pollLoad(it);var st=pv[it.id]||{c:{}},ops=it.options||[],tot=0;
+  ops.forEach(function(o,i){tot+=+st.c['c'+i]||0});
+  var show=st.my!=null||isAdmin,h='<div class="card poll"><div class="qhead"><div style="min-width:0"><h3 dir="auto">📊 '+esc(it.title)+'</h3><span class="by">Poll · </span>'+metaLine(it)+'</div>'+delBtn(it.id,'item')+'</div>';
+  ops.forEach(function(o,i){
+    var n=+st.c['c'+i]||0,pc=tot?Math.round(n*100/tot):0;
+    h+='<button class="po" data-a="vote" data-id="'+esc(it.id)+'" data-o="'+i+'"'+(show||st.loading?' disabled':'')+'>'+(show?'<i style="width:'+pc+'%"></i>':'')+'<span dir="auto">'+(st.my===i?'✓ ':'')+esc(o)+(show?' — '+pc+'% ('+n+')':'')+'</span></button>'});
+  return h+'<div class="by" style="margin-top:6px">'+(st.err?'Could not load votes.':show?tot+' vote'+(tot===1?'':'s'):'Tap an option to vote. One vote per student.')+'</div></div>';
+}
+function inkBox(it){
+  var k='ink'+it.id,open=openNote[k],sv=inkSaved[it.id];
+  var h='<details class="ink" data-nd="'+esc(k)+'" data-inkid="'+esc(it.id)+'"'+(open?' open':'')+'><summary>Handwritten note'+(sv&&sv.d?' •':'')+'</summary>';
+  if(open)h+='<canvas data-ink="'+esc(it.id)+'" width="800" height="400"></canvas><div class="tools">'+
+   ['#101D32','#FF7058','#39A99A','#C6A66B'].map(function(c){return '<button class="sw" data-a="inkc" data-c="'+c+'" style="background:'+c+(inkTool.c===c?';border-color:#888':'')+'" aria-label="pen"></button>'}).join('')+
+   '<button data-a="inkc" data-c="eraser"'+(inkTool.c==='eraser'?' style="font-weight:700"':'')+'>Eraser</button><button data-a="inkclr" data-id="'+esc(it.id)+'">Clear</button><button data-a="inksave" data-id="'+esc(it.id)+'" style="font-weight:700">Save</button><span class="by" data-inkmsg="'+esc(it.id)+'"></span></div>';
+  return h+'</details>';
+}
+function inkLoad(id){
+  if(!db||!me||inkSaved[id])return;inkSaved[id]={d:''};
+  db.doc('data/users/'+me+'/ink_'+id).get().then(function(s){inkSaved[id]=s.exists?s.data():{d:''};render()}).catch(function(){});
+}
+function setupInk(){
+  var cs=document.querySelectorAll('canvas[data-ink]');
+  cs.forEach(function(c){
+    var id=c.dataset.ink,x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+    var src=inkBuf[id]!=null?inkBuf[id]:(inkSaved[id]&&inkSaved[id].d);
+    if(src){var im=new Image();im.onload=function(){x.drawImage(im,0,0,c.width,c.height)};im.src=src}
+    inkLoad(id);
+  });
+}
+function inkPos(c,e){var r=c.getBoundingClientRect();return[(e.clientX-r.left)*c.width/r.width,(e.clientY-r.top)*c.height/r.height]}
+var inkLast=null;
+document.addEventListener('pointerdown',function(e){
+  var c=e.target.closest&&e.target.closest('canvas[data-ink]');if(!c)return;
+  e.preventDefault();inkDrawing=true;try{c.setPointerCapture(e.pointerId)}catch(x){}
+  var x=c.getContext('2d'),p=inkPos(c,e);inkLast=p;
+  x.lineCap='round';x.lineJoin='round';x.strokeStyle=inkTool.c==='eraser'?'#fff':inkTool.c;x.lineWidth=inkTool.c==='eraser'?22:3.2;
+  x.beginPath();x.moveTo(p[0],p[1]);x.lineTo(p[0]+.01,p[1]+.01);x.stroke();
+});
+document.addEventListener('pointermove',function(e){
+  if(!inkDrawing)return;var c=e.target.closest&&e.target.closest('canvas[data-ink]');if(!c)return;
+  e.preventDefault();var x=c.getContext('2d'),p=inkPos(c,e);x.beginPath();x.moveTo(inkLast[0],inkLast[1]);x.lineTo(p[0],p[1]);x.stroke();inkLast=p;
+},{passive:false});
+function inkEnd(e){
+  if(!inkDrawing)return;inkDrawing=false;
+  var c=document.querySelector('canvas[data-ink]');var t=e&&e.target&&e.target.closest&&e.target.closest('canvas[data-ink]');c=t||c;
+  if(c)inkBuf[c.dataset.ink]=c.toDataURL('image/jpeg',.7);
+}
+document.addEventListener('pointerup',inkEnd);document.addEventListener('pointercancel',inkEnd);
+
 var ex={notes:{},mis:{},box:{},days:{}},exReady=false,exT=null,openNote={},sq='';
 function today(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
 function saveEx(){
@@ -201,23 +279,25 @@ function previewText(){
   if(o.kind==='quiz'){var r=parseQuiz(o.text||'');return r.qs.length+' question'+(r.qs.length===1?'':'s')+' ready'+(r.bad?' · '+r.bad+' block(s) not understood':'')}
   if(o.kind==='cards'){var c=parseCards(o.text||'');return c.cs.length+' card'+(c.cs.length===1?'':'s')+' ready'+(c.bad?' · '+c.bad+' line(s) not understood':'')}
   if(o.kind==='media')return o.file?'Selected: '+o.file.name+' ('+fmt(o.file.size)+')':(o.link?'Link ready':'Choose a file or paste a link');
+  if(o.kind==='poll'){var n=(o.text||'').split('\n').filter(function(x){return x.trim()}).length;return n+' option'+(n===1?'':'s')+(n<2?' (need at least 2)':' ready')}
   return (o.text||'').trim()?'Ready':'Write the note text';
 }
 var FORMAT={
  quiz:'Paste questions. Separate each question with a blank line:\n\nQ: Which cells secrete HCl?\nA) Chief cells\nB) Parietal cells\nC) G cells\nD) Mucous neck cells\nAnswer: B\nWhy: Parietal cells secrete HCl and intrinsic factor.',
  cards:'One card per line, front and back separated by :: \n\nParietal cells :: HCl + intrinsic factor\nChief cells :: Pepsinogen',
  note:'Write the note text. Line breaks are kept.',
+ poll:'Put the poll question in the Title. Write the options below, one per line (2 to 6 options).',
  media:'Attach a file and/or paste a link (a YouTube video, a Drive file, any https link). Photos over 1.5 MB are shrunk automatically. Files up to 10 MB. For bigger files, put them in the repo files folder and paste the link. The text box is an optional caption.'
 };
 
 /* ---------- views ---------- */
 function nav(){
   var h='';
-  var list=[['home','Home',I.home],['dm','Direct Messages',I.chat]];if(!isAdmin)list.push(['mist','Mistakes',I.doc]);
+  var list=[['home','Home',I.home],['notif','Notifications',I.chat],['dm','Direct Messages',I.chat]];if(!isAdmin)list.push(['mist','Mistakes',I.doc]);
   if(isAdmin)list.push(['owner','Owner',I.doc]);
   list=list.concat(MODULES.map(function(m){return[m,m,I.doc]}));
   var un=unreadList().length;
-  list.forEach(function(t){h+='<button data-m="'+t[0]+'"'+(state.mod===t[0]?' aria-current="page"':'')+'>'+t[2]+t[1]+(t[0]==='dm'&&un?'<span class="bdg" aria-label="'+un+' unread">'+un+'</span>':'')+'</button>'});
+  list.forEach(function(t){h+='<button data-m="'+t[0]+'"'+(state.mod===t[0]?' aria-current="page"':'')+'>'+t[2]+t[1]+(t[0]==='dm'&&un?'<span class="bdg" aria-label="'+un+' unread">'+un+'</span>':'')+(t[0]==='notif'&&newNotices()?'<span class="bdg">'+newNotices()+'</span>':'')+'</button>'});
   var el=document.getElementById('tabs');el.innerHTML=h;
   var c=el.querySelector('[aria-current]');if(c&&c.scrollIntoView)c.scrollIntoView({inline:'center',block:'nearest'});
 }
@@ -280,7 +360,7 @@ function mediaHtml(it){
   }
   return h+'</div>';
 }
-function itemHtml(it){var h=it.kind==='quiz'?quizHtml(it):it.kind==='cards'?cardsHtml(it):it.kind==='media'?mediaHtml(it):noteHtml(it);return h+(exReady&&!isAdmin?noteBox(it):'')}
+function itemHtml(it){var h=it.kind==='quiz'?quizHtml(it):it.kind==='cards'?cardsHtml(it):it.kind==='media'?mediaHtml(it):it.kind==='poll'?pollHtml(it):noteHtml(it);return h+(exReady&&!isAdmin&&it.kind!=='poll'?noteBox(it)+inkBox(it):'')}
 
 function ownerHtml(){
   var o=state.o,secs=secsFor(o.mod,o.tab);
@@ -361,36 +441,43 @@ function moduleHtml(){
   list.forEach(function(it){h+=itemHtml(it)});
   return h+'</div>';
 }
+var GSVG='<svg viewBox="0 0 24 24"><path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.4-1.7 4.1-5.5 4.1a6.2 6.2 0 010-12.4c2 0 3.3.9 4 1.6l2.7-2.6A9.900 9.900 0 0012 2a10 10 0 100 20c5.800 0 9.600-4 9.600-9.800 0-.7-.1-1.200-.2-1.700z"/></svg>';
+var YSVG='<svg viewBox="0 0 24 24"><path fill="#6001D2" d="M2 7h4l2.500 6L11 7h4l-6 14H5l1.700-3.700zM17 2h4l-5 10h-4z"/></svg>';
 function signinHtml(){
-  var logo=document.querySelector('.logo');
-  return '<div class="gate panel">'+(logo?'<img src="'+logo.src+'" alt="">':'')+'<h1 style="margin-top:12px">Mediverse</h1><p class="sub">Choose a username, then sign in. Returning students can leave the username empty.</p><input id="su" placeholder="Username (first time only)" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" dir="auto" style="width:100%;margin-bottom:10px"><button class="add" id="gsign" style="width:100%">Continue with Google</button><button class="ghost" id="ysign" style="width:100%;margin-top:8px">Continue with Yahoo</button><div class="by" style="margin-top:8px">No Google account? Use your Yahoo email.</div><div class="by" id="smsg" role="status" style="margin-top:8px"></div></div>';
+  return '<div class="gate"><div class="gbg"></div><div class="gbox"><h1>Mediverse</h1><p class="sub">Choose a username, then pick your account. Returning students can leave the username empty.</p><input id="su" placeholder="Username (first time only)" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" dir="auto" style="margin-bottom:6px"><button class="add acct" id="gsign">'+GSVG+'Continue with Google</button><button class="ghost acct" id="ysign" style="border:1px solid var(--line)">'+YSVG+'Continue with Yahoo</button><div class="by" style="margin-top:8px">No Google account? Use your Yahoo email.</div><div class="by" id="smsg" role="status" style="margin-top:8px"></div></div></div>';
 }
 function gateHtml(){
-  var logo=document.querySelector('.logo');
-  return '<div class="gate panel">'+(logo?'<img src="'+logo.src+'" alt="">':'')+'<h1 style="margin-top:12px">Welcome to Mediverse</h1><p class="sub">Choose a username. It is how the team sees you in messages.</p>'+
-   '<form id="ug"><input id="un" placeholder="username" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" dir="auto" required value="'+esc(username)+'"><div class="by">3 to 20 characters: letters, numbers, dot or underscore.</div><button class="add" type="submit">Enter</button><div class="by" role="status" id="gmsg">'+esc(gateMsg)+'</div></form>'+
-   (gateMsg&&/view-only/.test(gateMsg)?'<button class="ghost" style="margin-top:10px" data-a="skipgate">Continue as viewer</button>':'')+'</div>';
+  return '<div class="gate"><div class="gbg"></div><div class="gbox"><h1>Welcome to Mediverse</h1><p class="sub">Choose a username. It is how the team sees you in messages.</p>'+
+   '<form id="ug"><input id="un" placeholder="username" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" dir="auto" required value="'+esc(username)+'"><div class="by">3 to 20 characters: letters, numbers, dot or underscore.</div><button class="add acct" type="submit">Enter</button><div class="by" role="status" id="gmsg">'+esc(gateMsg)+'</div></form>'+
+   (gateMsg&&/view-only/.test(gateMsg)?'<button class="ghost" style="margin-top:10px" data-a="skipgate">Continue as viewer</button>':'')+'</div></div>';
 }
 function render(){
     var sob=document.getElementById('signout');if(sob)sob.hidden=authState!=='in';
   var wb=document.getElementById('who');if(wb){wb.hidden=!username;wb.textContent=username?'@'+username:''}
   if(authState==='loading'){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML='<div class="empty" style="padding:60px 0"><span>Loading…</span></div>';return}
-  if(blockedMe){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML='<div class="gate panel"><h1>Access removed</h1><p class="sub">The Mediverse team removed access for this account. If you think this is a mistake, contact the team.</p><button class="add" id="signout" style="width:100%">Sign out</button></div>';return}
+  if(blockedMe){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML='<div class="gate"><div class="gbg"></div><div class="gbox"><h1>Access removed</h1><p class="sub">The Mediverse team removed access for this account. If you think this is a mistake, contact the team.</p><button class="add" id="signout" style="width:100%">Sign out</button></div></div>';return}
+  document.body.classList.toggle('out',authState==='out'||(authState==='in'&&gate)||blockedMe);
   if(authState==='out'){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML=signinHtml();return}
   if(gate){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML=gateHtml();return}
-  markSeen();nav();notifyNew();var v=document.getElementById('view'),h='';
+  markSeen();markNotices();nav();notifyNew();var v=document.getElementById('view'),h='';
   if(state.mod==='home'){
-    h='<h1>Mediverse</h1><p class="sub">Open a module to practise with the batch\'s quizzes and cards.</p><input id="hs" class="hsearch" type="search" placeholder="Search all questions, cards and notes" dir="auto" value="'+esc(sq)+'"><div id="sres">'+searchHtml(sq)+'</div><h2>Modules</h2><div class="grid">';
+    var fn=(username||(authName||'').split(' ')[0]||'').trim(),nn=newNotices(),mc=misCount();
+    h='<div class="welcome" dir="auto">Welcome'+(fn?', '+esc(fn):'')+'</div><p class="sub">Open a module to practise with the batch\'s quizzes and cards.</p>'+(loaded&&scoresReady&&!isAdmin?myProgressHtml():'')+
+     '<button class="hcard" data-a="open" data-id="dm"><div><b>Direct Messages'+(unreadList().length?' <span class="bdg">'+unreadList().length+' new</span>':'')+'</b><span class="s">Message the team</span></div>'+I.chat+'</button>'+
+     '<button class="hcard" data-a="open" data-id="notif"><div><b>Notifications'+(nn?' <span class="bdg">'+nn+' new</span>':'')+'</b><span class="s">Announcements and new content</span></div>'+I.chat+'</button>'+
+     (!isAdmin&&exReady?'<button class="hcard" data-a="open" data-id="mist"><div><b>Mistakes notebook'+(mc?' <span class="bdg">'+mc+'</span>':'')+'</b><span class="s">Review wrong answers</span></div>'+I.doc+'</button>':'')+
+     '<input id="hs" class="hsearch" type="search" placeholder="Search all questions, cards and notes" dir="auto" value="'+esc(sq)+'"><div id="sres">'+searchHtml(sq)+'</div><h2>Modules</h2><div class="grid">';
     MODULES.forEach(function(m){var n=count(m);
       h+='<button class="mod" data-a="open" data-id="'+m+'"><div class="t">'+m+I.doc+'</div><div class="n">'+(!loaded?(failed?'Not connected':'Loading…'):(n?n+(n===1?' item':' items'):'No items yet'))+'</div></button>'});
-    h+='</div>'+(loaded&&scoresReady?myProgressHtml():'')+(!isAdmin&&exReady?'<button class="dm" data-a="open" data-id="mist" style="margin-right:8px"><svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9L2.5 17.5A2 2 0 004.2 20.5h15.6a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/></svg><div><b>Mistakes notebook'+(misCount()?' <span class="bdg">'+misCount()+'</span>':'')+'</b><span>Review wrong answers</span></div></button>':'')+'<button class="dm" data-a="open" data-id="dm">'+'<svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"/></svg>'+'<div><b>Direct Messages'+(unreadList().length?' <span class="bdg">'+unreadList().length+' new</span>':'')+'</b><span>Message the team</span></div></button>';
+    h+='</div>';
   }else if(state.mod==='owner'&&isAdmin)h=ownerHtml();
   else if(state.mod==='dm')h=dmHtml();
+  else if(state.mod==='notif')h=noticesHtml();
   else if(state.mod==='mist')h=mistHtml();
   else h=moduleHtml();
-  v.innerHTML=h;
+  v.innerHTML=h;setupInk();
 }
-function softRender(){var a=document.activeElement;if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&document.getElementById('view').contains(a))return;render()}
+function softRender(){if(inkDrawing)return;var a=document.activeElement;if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&document.getElementById('view').contains(a))return;render()}
 function go(m){logAct('Opened '+(m==='dm'?'Direct Messages':m==='owner'?'Owner page':m==='mist'?'Mistakes notebook':m));state.mod=m;state.tab=null;state.subj=null;state.sec='';if(m==='dm'&&!isAdmin&&me)watchThread(me);render();window.scrollTo(0,0)}
 
 /* ---------- events ---------- */
@@ -424,6 +511,15 @@ document.addEventListener('click',function(e){
     var gi=items.filter(function(x){return x.id===id})[0];if(!gi)return;
     state.mod=gi.mod;state.tab=gi.tab;state.subj=gi.subj||null;state.sec=gi.sec||'';openIt[id]=true;if(gi.kind==='quiz')tmStart(id);
     logAct('Opened '+(gi.kind==='quiz'?'quiz':'item')+': '+gi.title);sq='';render();window.scrollTo(0,0);
+  }
+  else if(a==='vote'){if(!me||!db||isAdmin)return;var vo=+b.dataset.o;var st0=pv[id];if(!st0||st0.my!=null)return;pv[id]={my:vo,c:Object.assign({},st0.c,{['c'+vo]:(+st0.c['c'+vo]||0)+1})};render();FB.vote(id,me,vo).catch(function(){delete pv[id];render();alert('Could not save your vote.')})}
+  else if(a==='delnotice'){if(b.dataset.armed!=='1'){b.dataset.armed='1';b.dataset.label=b.textContent;b.textContent='Tap again';setTimeout(function(){if(b.isConnected){b.dataset.armed='';b.textContent=b.dataset.label}},3000);return}db.doc('notices/'+id).delete().catch(function(){})}
+  else if(a==='inkc'){inkTool.c=b.dataset.c;b.closest('.tools').querySelectorAll('.sw').forEach(function(x){x.style.borderColor=x.dataset.c===inkTool.c?'#888':''})}
+  else if(a==='inkclr'){var cv=document.querySelector('canvas[data-ink="'+id+'"]');if(cv){var cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);inkBuf[id]=cv.toDataURL('image/jpeg',.7)}}
+  else if(a==='inksave'){
+    var cv2=document.querySelector('canvas[data-ink="'+id+'"]'),im=document.querySelector('[data-inkmsg="'+id+'"]');if(!cv2||!db||!me)return;
+    var d=cv2.toDataURL('image/jpeg',.7);inkBuf[id]=d;if(d.length>900000){im.textContent='Too big. Clear some of it.';return}
+    im.textContent='Saving…';db.doc('data/users/'+me+'/ink_'+id).set({d:d,at:Date.now()}).then(function(){inkSaved[id]={d:d};im.textContent='Saved ✓'}).catch(function(){im.textContent='Could not save.'})
   }
   else if(a==='misgot'){delete ex.mis[id];saveEx();render()}
   else if(a==='stublock'||a==='sturemove'){
@@ -488,12 +584,13 @@ document.addEventListener('input',function(e){
   else if(i==='o-newsec')o.newSec=e.target.value;
   else if(i==='o-link'){o.link=e.target.value;var p2=document.getElementById('pv');if(p2)p2.textContent=previewText()}
 });
-document.addEventListener('toggle',function(e){var d=e.target;if(d&&d.dataset&&d.dataset.nd)openNote[d.dataset.nd]=d.open},true);
+document.addEventListener('toggle',function(e){var d=e.target;if(d&&d.dataset&&d.dataset.nd){var was=!!openNote[d.dataset.nd];openNote[d.dataset.nd]=d.open;if(d.dataset.inkid&&was!==d.open)render()}},true);
 document.addEventListener('submit',function(e){
   var id=e.target.id;e.preventDefault();
   if(id==='ug'){saveUsername();return}
   if(id==='dmf')sendDm();
   else if(id==='of')addContent();
+  else if(id==='nf'){var t=document.getElementById('nt').value.trim(),bb=document.getElementById('nb').value.trim();if(!t)return;var nm=document.getElementById('nmsg');nm.textContent='Sending…';sendNotice(t,bb,'manual').then(function(){document.getElementById('nt').value='';document.getElementById('nb').value='';nm.textContent='Sent ✓'})}
   else if(id==='lf'){
     var ln=document.getElementById('ln').value.trim();if(!ln||!db)return;
     db.collection('lectures').add({mod:X(state.mod),name:ln,at:Date.now()}).then(function(){state.subj=ln;render()}).catch(function(){});
@@ -517,6 +614,7 @@ function addContent(){
   var doc={mod:X(o.mod),tab:o.tab,subj:o.subj||'',kind:o.kind,title:o.title.trim(),by:me||'',at:Date.now(),day:new Date().toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})};
   if(!doc.title){setMsg('Add a title.');return}
   if(o.kind==='quiz'){var r=parseQuiz(o.text);if(!r.qs.length){setMsg('No valid questions found. Check the format above.');return}doc.questions=r.qs;if(+o.minutes>0)doc.minutes=Math.min(300,Math.round(+o.minutes))}
+  else if(o.kind==='poll'){var po=o.text.split('\n').map(function(x){return x.trim()}).filter(Boolean);if(po.length<2||po.length>6){setMsg('A poll needs 2 to 6 options, one per line.');return}doc.options=po}
   else if(o.kind==='cards'){var c=parseCards(o.text);if(!c.cs.length){setMsg('No valid cards found. Use "front :: back" on each line.');return}doc.cards=c.cs}
   else if(o.kind==='media'){
     var lk=(o.link||'').trim();
@@ -541,7 +639,7 @@ function addContent(){
       setMsg('Uploading '+fmt(f.size)+(f.size<o.file.size?' (shrunk from '+fmt(o.file.size)+')':'')+'…');
       return assets.upload(f).then(function(a){doc.assetId=a.id;doc.url=a.url;doc.fileName=f.name;doc.fileType=a.contentType||f.type||'';doc.size=f.size});
     });
-  }).then(function(){return db.collection('items').add(doc)})
+  }).then(function(){return db.collection('items').add(doc)}).then(function(){sendNotice('New '+(o.kind==='quiz'?'quiz':o.kind==='cards'?'flashcards':o.kind==='poll'?'poll':o.kind==='media'?'material':'note')+' in '+o.mod,doc.title+' · '+doc.tab,'auto')})
    .then(function(){o.title='';o.minutes='';o.text='';o.newSec='';o.file=null;o.link='';render();setMsg('Added to '+o.mod+' › '+doc.tab+'.')})
    .catch(function(err){btn.disabled=false;setMsg((err&&err.message)||'Could not save. Check that you are an editor.')});
 }
@@ -631,6 +729,7 @@ FB.start(async function(info){
       clearTimeout(timer);loaded=true;failed=false;
       items=snap.docs.map(XM);softRender();syncProfile();
     },function(){clearTimeout(timer);failed=true;render()});
+    loadNs();db.collection('notices').orderBy('at','desc').onSnapshot(function(snap){nseenShow=nseenShow||nseen;notices=snap.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});softRender()},function(){});
     db.collection('sections').orderBy('at','asc').onSnapshot(function(snap){sections=snap.docs.map(XM);softRender()},function(){});
     db.collection('lectures').orderBy('at','asc').onSnapshot(function(snap){lectures=snap.docs.map(XM);softRender()},function(){});
     db.doc('data/users/'+me+'/scores').onSnapshot(function(s){if(s.exists){var d=s.data();for(var k in d)scores[k]=d[k]}scoresReady=true;softRender();syncProfile()},function(){scoresReady=true});
