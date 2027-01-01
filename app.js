@@ -237,7 +237,7 @@ function delBtn(id,kind){return isAdmin?'<button class="del" data-a="del" data-k
 function metaLine(it){return '<span class="by">'+(it.subj?esc(it.subj)+' · ':'')+esc(it.day||'')+'</span>'}
 function quizHtml(it){
   var qs=it.questions||[],ans=(qa[it.id]||{}),open=!!openIt[it.id],best=scores[it.id],T=open?tmState(it):null;
-  var h='<div class="card"><div class="qhead"><div style="min-width:0"><h3 dir="auto">'+esc(it.title)+'</h3><span class="by">Quiz · '+qs.length+' questions'+(+it.minutes?' · '+it.minutes+' min':'')+' · </span>'+metaLine(it)+(best?'<br><span class="by">Your best: '+best.best+' / '+best.total+'</span>':'')+'</div><div style="display:flex;gap:4px"><button class="add sm" data-a="toggle" data-id="'+esc(it.id)+'">'+(open?'Close':'Start')+'</button>'+delBtn(it.id,'item')+'</div></div>';
+  var h='<div class="card"><div class="qhead"><div style="min-width:0"><h3 dir="auto">'+esc(it.title)+'</h3><span class="by">Quiz · '+qs.length+' questions'+(+it.minutes?' · '+it.minutes+' min':'')+' · </span>'+metaLine(it)+(best?'<br><span class="by">Your best: '+best.best+' / '+best.total+'</span>':'')+'</div><div style="display:flex;gap:4px"><button class="add sm" data-a="toggle" data-id="'+esc(it.id)+'">'+(open?'Close':'Start')+'</button>'+doneBtn(it.id)+delBtn(it.id,'item')+'</div></div>';
   if(open){
     var done=0,right=0,lock=!!(T&&T.over);
     if(T)h+='<div class="tmr" data-tmr="'+esc(it.id)+'">'+(T.lim?'⏱ '+fmtT(T.lim-T.el):'⏱ '+fmtT(T.el))+'</div>';
@@ -264,7 +264,7 @@ function nextCard(it,i){
 }
 function cardsHtml(it){
   var cs=it.cards||[],open=!!openIt[it.id],st=fc[it.id]||{i:0,flip:false};
-  var h='<div class="card"><div class="qhead"><div style="min-width:0"><h3 dir="auto">'+esc(it.title)+'</h3><span class="by">Flashcards · '+cs.length+' cards · </span>'+metaLine(it)+'</div><div style="display:flex;gap:4px"><button class="add sm" data-a="toggle" data-id="'+esc(it.id)+'">'+(open?'Close':'Open')+'</button>'+delBtn(it.id,'item')+'</div></div>';
+  var h='<div class="card"><div class="qhead"><div style="min-width:0"><h3 dir="auto">'+esc(it.title)+'</h3><span class="by">Flashcards · '+cs.length+' cards · </span>'+metaLine(it)+'</div><div style="display:flex;gap:4px"><button class="add sm" data-a="toggle" data-id="'+esc(it.id)+'">'+(open?'Close':'Open')+'</button>'+doneBtn(it.id)+delBtn(it.id,'item')+'</div></div>';
   if(open&&cs.length){
     var c=cs[st.i%cs.length];
     h+='<div class="flash'+(st.flip?' back':'')+'" dir="auto" data-a="flip" data-id="'+esc(it.id)+'" role="button" tabindex="0"><div><small>'+(st.flip?'Back':'Front')+' · tap to flip</small>'+esc(st.flip?c.b:c.f)+'</div></div>'+
@@ -274,12 +274,12 @@ function cardsHtml(it){
   return h+'</div>';
 }
 function noteHtml(it){
-  return '<div class="card"><div class="qhead"><div style="min-width:0"><h3 dir="auto">'+esc(it.title)+'</h3>'+metaLine(it)+'</div>'+delBtn(it.id,'item')+'</div><p dir="auto" style="white-space:pre-wrap;margin:8px 0 0">'+esc(it.text)+'</p></div>';
+  return '<div class="card"><div class="qhead"><div style="min-width:0"><h3 dir="auto">'+esc(it.title)+'</h3>'+metaLine(it)+'</div>'+doneBtn(it.id)+delBtn(it.id,'item')+'</div><p dir="auto" style="white-space:pre-wrap;margin:8px 0 0">'+esc(it.text)+'</p></div>';
 }
 function ytId(u){var m=String(u||'').match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^#]*&)?v=|embed\/|shorts\/))([\w-]{11})/);return m?m[1]:''}
 function mediaHtml(it){
   if(it.tab==='Book'&&isPdf(it))return bookHtml(it);
-  var u=/^https:\/\//.test(it.url||'')?it.url:'',t=it.fileType||'',h='<div class="card"><div class="qhead"><div style="min-width:0"><h3 dir="auto">'+esc(it.title)+'</h3>'+metaLine(it)+'</div>'+delBtn(it.id,'item')+'</div>';
+  var u=/^https:\/\//.test(it.url||'')?it.url:'',t=it.fileType||'',h='<div class="card"><div class="qhead"><div style="min-width:0"><h3 dir="auto">'+esc(it.title)+'</h3>'+metaLine(it)+'</div>'+doneBtn(it.id)+delBtn(it.id,'item')+'</div>';
   if(it.text)h+='<p dir="auto" style="white-space:pre-wrap;margin:8px 0 0">'+esc(it.text)+'</p>';
   if(u){
     if(/^image\//.test(t))h+='<a href="'+esc(u)+'" target="_blank" rel="noopener"><img class="thumb" loading="lazy" src="'+esc(u)+'" alt="'+esc(it.title)+'"></a>';
@@ -348,6 +348,7 @@ function dmHtml(){
 function moduleHtml(){
   var h='<div class="head"><div><h1>'+esc(state.mod)+'</h1><p class="sub">Study tools and materials in this module</p></div><button class="home-btn" data-a="open" data-id="home">Home</button></div>';
   h+=contCard();
+  h+=certCard();
   h+='<input id="hs" class="hsearch" type="search" placeholder="Search all questions, cards and notes" dir="auto" value="'+esc(sq)+'"><div id="sres">'+searchHtml(sq)+'</div>';
   h+='<h2>Study tabs</h2><div class="pills">';
   STUDY.forEach(function(t){h+='<button class="pill" data-a="tab" data-id="'+t+'" aria-pressed="'+(state.tab===t)+'">'+I.doc+t+'</button>'});
@@ -650,7 +651,7 @@ function bookDelPage(it,p){
 }
 function bookHtml(it){
   var open=!!openBook[it.id],u=bookUrl(it),p=bookPage(it),nb=bookNotes(it),keys=bookPages(it),cur=nb[String(p)]||'';
-  var h='<div class="card"><div class="qhead"><div style="min-width:0"><h3 dir="auto">'+esc(it.title)+'</h3>'+metaLine(it)+(keys.length?'<br><span class="by">'+keys.length+' page note'+(keys.length===1?'':'s')+'</span>':'')+'</div><div style="display:flex;gap:4px"><button class="add sm" data-a="book" data-id="'+esc(it.id)+'">'+(open?'Close':'Open book')+'</button>'+delBtn(it.id,'item')+'</div></div>';
+  var h='<div class="card"><div class="qhead"><div style="min-width:0"><h3 dir="auto">'+esc(it.title)+'</h3>'+metaLine(it)+(keys.length?'<br><span class="by">'+keys.length+' page note'+(keys.length===1?'':'s')+'</span>':'')+'</div><div style="display:flex;gap:4px"><button class="add sm" data-a="book" data-id="'+esc(it.id)+'">'+(open?'Close':'Open book')+'</button>'+doneBtn(it.id)+delBtn(it.id,'item')+'</div></div>';
   if(!u)return h+'<p class="by" style="margin:8px 0 0">No file link on this item. Add it again as a PDF file or a direct https:// link that ends in .pdf.</p></div>';
   if(!open)return h+(it.text?'<p dir="auto" style="white-space:pre-wrap;margin:8px 0 0">'+esc(it.text)+'</p>':'')+'</div>';
   h+='<div class="row" style="align-items:center;margin-top:10px"><button class="ghost" data-a="bgo" data-id="'+esc(it.id)+'" data-o="-1" aria-label="Previous page">&lsaquo;</button><input id="bpg-'+esc(it.id)+'" type="number" min="1" max="5000" inputmode="numeric" value="'+p+'" aria-label="Page number" style="width:84px;flex:none;text-align:center"><button class="ghost" data-a="bgo" data-id="'+esc(it.id)+'" data-o="1" aria-label="Next page">&rsaquo;</button><button class="ghost" data-a="bjump" data-id="'+esc(it.id)+'">Go to page</button>'+pvBtn(it,p)+'<a class="ghost" href="'+esc(u)+'" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">Open in a new tab</a>'+dlBtn(it,u)+ofBtn(u)+'</div>';
@@ -792,6 +793,110 @@ function pvOpen(it,pg){
   var pi=document.getElementById('pvpg');
   if(pi)pi.addEventListener('change',function(){pvGo(pi.value)});
   pvStart();
+}
+/* ---------- completion: done ticks and the module certificate ---------- */
+function isDone(id){return !!(ex&&ex.done&&ex.done[id])}
+function doneBtn(id){
+  if(!exReady)return '';
+  var d=isDone(id);
+  return '<button class="ghost" data-a="done" data-id="'+esc(id)+'" aria-pressed="'+(d?'true':'false')+'">'+(d?'&#10003; Done':'Mark done')+'</button>';
+}
+function toggleDone(id){
+  if(!exReady)return;
+  if(!ex.done)ex.done={};
+  if(ex.done[id])delete ex.done[id];else ex.done[id]=Date.now();
+  saveEx();render();
+}
+function moduleDone(mod){
+  var list=(items||[]).filter(function(x){return x.mod===mod}),done=0;
+  list.forEach(function(x){if(isDone(x.id))done++});
+  return {total:list.length,done:done,finished:list.length>0&&done===list.length};
+}
+function moduleAvg(mod){
+  var qz=(items||[]).filter(function(x){return x.mod===mod&&x.kind==='quiz'}),n=0,sum=0;
+  qz.forEach(function(q){var sc=scores[q.id];if(sc&&sc.total){n++;sum+=sc.best/sc.total}});
+  return n?Math.round(sum/n*100):null;
+}
+function certCard(){
+  if(!exReady)return '';
+  var d=moduleDone(state.mod);
+  if(!d.total)return '';
+  if(!d.finished){
+    if(!d.done)return '';
+    return '<div class="by" style="margin-top:10px">'+d.done+' of '+d.total+' marked done. Tick every item to unlock the certificate.</div>';
+  }
+  return '<div class="panel" style="margin-top:12px"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><div style="min-width:0"><b>Module finished</b><div class="by" style="margin-top:2px">All '+d.total+' items are marked done. Your certificate is ready.</div></div><button class="add sm" data-a="cert" style="flex:none">Certificate</button></div></div>';
+}
+function certCanvas(mod){
+  var W=1400,H=990,cv=document.createElement('canvas'),g=cv.getContext('2d');
+  cv.width=W;cv.height=H;
+  g.fillStyle='#ffffff';g.fillRect(0,0,W,H);
+  g.strokeStyle='#144071';g.lineWidth=10;g.strokeRect(34,34,W-68,H-68);
+  g.strokeStyle='#c8a44a';g.lineWidth=3;g.strokeRect(56,56,W-112,H-112);
+  g.textAlign='center';
+  g.fillStyle='#144071';g.font='700 30px system-ui,-apple-system,"Segoe UI",sans-serif';
+  g.fillText('MEDIVERSE',W/2,140);
+  g.fillStyle='#6c6f86';g.font='400 19px system-ui,sans-serif';
+  g.fillText('Certificate of completion',W/2,182);
+  g.fillStyle='#1a1b2e';g.font='400 20px system-ui,sans-serif';
+  g.fillText('This certifies that',W/2,290);
+  var nm=String(authName||'').trim()||(username?'@'+username:'Student');
+  g.fillStyle='#144071';g.font='700 54px system-ui,-apple-system,"Segoe UI",sans-serif';
+  g.fillText(nm.slice(0,40),W/2,368);
+  g.strokeStyle='#c8a44a';g.lineWidth=2;g.beginPath();g.moveTo(W/2-320,398);g.lineTo(W/2+320,398);g.stroke();
+  g.fillStyle='#1a1b2e';g.font='400 20px system-ui,sans-serif';
+  g.fillText('has finished every item in',W/2,452);
+  g.fillStyle='#1a1b2e';g.font='700 40px system-ui,-apple-system,"Segoe UI",sans-serif';
+  g.fillText(String(mod),W/2,516);
+  var d=moduleDone(mod),avg=moduleAvg(mod);
+  g.fillStyle='#6c6f86';g.font='400 19px system-ui,sans-serif';
+  g.fillText(d.total+' items marked done'+(avg!==null?' · average quiz score '+avg+'%':''),W/2,574);
+  var now=new Date();
+  var mo=['January','February','March','April','May','June','July','August','September','October','November','December'][now.getMonth()];
+  g.fillStyle='#1a1b2e';g.font='400 21px system-ui,sans-serif';
+  g.fillText(now.getDate()+' '+mo+' '+now.getFullYear(),W/2,690);
+  g.strokeStyle='#dcd8ee';g.lineWidth=1;g.beginPath();g.moveTo(W/2-180,730);g.lineTo(W/2+180,730);g.stroke();
+  g.fillStyle='#6c6f86';g.font='400 15px system-ui,sans-serif';
+  g.fillText('Date',W/2,758);
+  g.fillStyle='#9a9cb8';g.font='400 14px system-ui,sans-serif';
+  g.fillText('Mediverse · study platform',W/2,900);
+  return cv;
+}
+function showCert(mod){
+  var cv=certCanvas(mod),url=cv.toDataURL('image/png');
+  var old=document.getElementById('cert');if(old)old.remove();
+  var d=document.createElement('div');
+  d.id='cert';
+  d.style.cssText='position:fixed;inset:0;z-index:60;background:rgba(10,14,30,.72);display:flex;align-items:center;justify-content:center;padding:14px';
+  d.innerHTML='<div style="max-width:560px;width:100%;background:var(--card);border-radius:16px;padding:12px"><img src="'+url+'" alt="Certificate" style="width:100%;display:block;border-radius:10px"><div class="row" style="margin-top:10px"><button class="add sm" data-cert="pdf">Save as PDF</button><button class="ghost" data-cert="close">Close</button></div></div>';
+  document.body.appendChild(d);
+  d.addEventListener('click',function(e){
+    var b=e.target.closest('[data-cert]');if(!b)return;
+    if(b.dataset.cert==='close'){d.remove();return}
+    certPdf(mod,cv);
+  });
+}
+function certPdf(mod,cv){
+  plLoad(function(fail){
+    if(fail){alert('The PDF maker could not load. Check your connection and try again.');return}
+    var P=window.PDFLib;
+    P.PDFDocument.create().then(function(doc){
+      return doc.embedPng(cv.toDataURL('image/png')).then(function(img){
+        var pg=doc.addPage([842,595]);
+        var sc=Math.min((842-56)/img.width,(595-56)/img.height);
+        var w=img.width*sc,h=img.height*sc;
+        pg.drawImage(img,{x:(842-w)/2,y:(595-h)/2,width:w,height:h});
+        return doc.save();
+      });
+    }).then(function(bytes){
+      var blob=new Blob([bytes],{type:'application/pdf'});
+      var url=URL.createObjectURL(blob);
+      var a=document.createElement('a');
+      a.href=url;a.download='mediverse-certificate-'+String(mod)+'.pdf';
+      document.body.appendChild(a);a.click();
+      setTimeout(function(){URL.revokeObjectURL(url);a.remove()},10000);
+    }).catch(function(){alert('Could not build the PDF. Try again.')});
+  });
 }
 /* ---------- continue where you left off ---------- */
 function contGet(mod){return (ex&&ex.cont&&ex.cont[mod])||null}
@@ -1476,6 +1581,8 @@ document.addEventListener('click',function(e){
   else if(a==='gdel'){if(confirm('Delete this term?'))delTerm(id)}
   else if(a==='gimport')importGloss()
   else if(a==='exseed')seedExams()
+  else if(a==='done')toggleDone(id)
+  else if(a==='cert')showCert(state.mod)
   else if(a==='cont'){
     var ci0=items.filter(function(x){return x.id===id})[0],cc0=contGet(state.mod);
     if(ci0){
