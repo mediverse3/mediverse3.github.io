@@ -150,16 +150,8 @@ nav.tabs:empty{display:none}nav.tabs{background:color-mix(in srgb,var(--bg) 86%,
   var b=document.getElementById('offl');
   function upd(){if(b)b.hidden=navigator.onLine!==false}
   window.addEventListener('offline',upd);
-  window.addEventListener('online',function(){upd();if(window.__mvStuck){location.reload()}});
+  window.addEventListener('online',upd);
   upd();
-  setTimeout(function(){
-    var v=document.getElementById('view');
-    var stuck=!window.__mvReady||(v&&/Loading|Connecting/.test(v.textContent)&&window.__mvLoaded!==true);
-    if(!stuck||!v)return;
-    window.__mvStuck=true;
-    var off=navigator.onLine===false;
-    v.innerHTML='<div class="offbox"><b>'+(off?'No internet connection':'Could not connect')+'</b>'+(off?'Check your network. The page will reload when you are back online.':'The connection is slow or blocked. Check your internet and try again.')+'<br><button type="button" onclick="location.reload()">Try again</button></div>';
-  },9000);
 })();
 </script>
 <script type="module" src="app.js"></script>
