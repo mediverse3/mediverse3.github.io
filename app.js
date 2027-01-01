@@ -533,7 +533,7 @@ function notesHtml(){
   var h='<div class="head"><div><h1>Notes</h1><p class="sub">Your own notes, typed or handwritten. Only you can see them.</p></div><button class="home-btn" data-a="open" data-id="home">Home</button></div>';
   if(!exReady)return h+'<div class="panel"><div class="empty"><span>Loading your notes&hellip;</span></div></div>';
   if(exFail)h+='<div class="hint" style="color:#c0392b">Your notes could not be saved to the server. Check the Firestore rules for data/users.</div>';
-  h+='<div class="row"><button class="add" data-a="nnew">+ New note</button></div>';
+  h+='<div class="row"><button class="add" data-a="nnew">+ New note</button><button class="ghost" data-a="nexport">Export all to PDF</button></div>';
   if(nd)h+=ndEditor();
   var list=(ex.nn||[]).slice().sort(function(a,b){return (b.at||0)-(a.at||0)});
   h+='<div class="panel"><h2 style="margin-top:0">Saved notes'+(list.length?' <span class="lvl">'+list.length+'</span>':'')+'</h2>';
@@ -790,8 +790,227 @@ function pvOpen(it,pg){
   if(pi)pi.addEventListener('change',function(){pvGo(pi.value)});
   pvStart();
 }
+/* ---------- exam countdown ---------- */
+var exams=[],examsReady=false;
+function exDay(str){
+  var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(str||''));
+  if(!m)return null;
+  var d=new Date(+m[1],+m[2]-1,+m[3],0,0,0,0);
+  if(isNaN(d.getTime()))return null;
+  return d;
+}
+function exDays(e){
+  var d=exDay(e&&e.date);if(!d)return null;
+  var t=new Date();t.setHours(0,0,0,0);
+  return Math.round((d.getTime()-t.getTime())/864e5);
+}
+function exFuture(){
+  return exams.filter(function(e){var n=exDays(e);return n!==null&&n>=0})
+    .sort(function(a,b){return exDays(a)-exDays(b)});
+}
+function exLabel(e){return String((e&&e.label)||'Exam')}
+function exWhen(n){
+  if(n===0)return 'today';
+  if(n===1)return 'tomorrow';
+  return n+' days left';
+}
+function exFmt(e){
+  var d=exDay(e&&e.date);if(!d)return '';
+  var mo=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()];
+  return d.getDate()+' '+mo+' '+d.getFullYear();
+}
+function examCard(){
+  var list=exFuture(),h='';
+  if(!list.length&&!isAdmin)return '';
+  h+='<div class="panel" style="margin-top:12px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b>Exams</b>'+(list.length?'<span class="by">soonest first</span>':'')+'</div>';
+  if(!list.length){
+    h+='<div class="by" style="margin-top:6px">No exam dates yet.</div>';
+  }else{
+    var first=list[0],n=exDays(first);
+    h+='<div style="margin-top:10px;padding:12px;border-radius:12px;background:var(--accent-soft)"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div style="min-width:0"><b dir="auto">'+esc(exLabel(first))+'</b><div class="by" style="color:var(--accent)">'+esc(exFmt(first))+'</div></div><div style="text-align:right;flex:none"><b style="font-size:20px;color:var(--accent)">'+(n===0?'Today':n)+'</b><div class="by" style="color:var(--accent)">'+(n===0?'':'day'+(n===1?'':'s'))+'</div></div></div></div>';
+    if(list.length>1){
+      h+='<div class="pills" style="margin-top:8px">'+list.slice(1).map(function(e){return '<span class="pill sub-pill" style="cursor:default">'+esc(exLabel(e))+' &middot; '+exDays(e)+'d</span>'}).join('')+'</div>';
+    }
+    if(isAdmin)h+='<div class="row" style="margin-top:8px">'+list.map(function(e){return '<button class="ghost" data-a="exdel" data-id="'+esc(e.id)+'">Delete '+esc(exLabel(e)).slice(0,18)+'</button>'}).join('')+'</div>';
+  }
+  if(isAdmin){
+    h+='<form id="exf" style="margin-top:10px"><input id="exl" placeholder="Exam name (e.g. HIC midterm)" maxlength="60" dir="auto" required><input id="exd" type="date" required><div class="row"><button class="add sm" type="submit">Add exam date</button>'+(list.length?'':'<button class="ghost" type="button" data-a="exseed">Add the HIC dates</button>')+'</div></form>';
+  }
+  return h+'</div>';
+}
+function addExam(){
+  if(!db||!me||!isAdmin)return;
+  var l=String((document.getElementById('exl')||{}).value||'').trim();
+  var d=String((document.getElementById('exd')||{}).value||'').trim();
+  if(!l||!exDay(d)){alert('Write the exam name and pick a date.');return}
+  db.collection('exams').add({label:l.slice(0,60),date:d,by:me,at:Date.now()})
+    .then(function(){render()})
+    .catch(function(){alert('Could not save. Check that the Firestore rules for exams are published.')});
+}
+function delExam(id){
+  if(!db||!isAdmin)return;
+  db.doc('exams/'+id).delete().then(function(){render()}).catch(function(){alert('Could not delete. Check the Firestore rules for exams.')});
+}
+function seedExams(){
+  if(!db||!me||!isAdmin)return;
+  var want=[{label:'HIC midterm',date:'2027-02-14'},{label:'HIC final',date:'2027-02-17'}];
+  var have={};exams.forEach(function(e){have[String(e.label||'').toLowerCase()+'|'+String(e.date||'')]=1});
+  var add=want.filter(function(w){return !have[w.label.toLowerCase()+'|'+w.date]});
+  if(!add.length)return;
+  add.reduce(function(chain,w){
+    return chain.then(function(){
+      return db.collection('exams').add({label:w.label,date:w.date,by:me,at:Date.now()}).catch(function(){});
+    });
+  },Promise.resolve()).then(function(){render()});
+}
+/* ---------- home screen ---------- */
+function greetWord(){
+  var hr=new Date().getHours();
+  if(hr<5)return 'Good night';
+  return hr<12?'Good morning':hr<17?'Good afternoon':hr<22?'Good evening':'Good night';
+}
+function firstName(){
+  var n=String(authName||'').trim();
+  if(!n)return username?'@'+username:'';
+  return n.split(/\s+/)[0];
+}
+function homeProgress(){
+  var p=progress(),parts=[],wsum=0,val=0;
+  if(p.tq&&p.done){parts.push({v:Math.min(100,Math.round(p.done/p.tq*100)),w:0.4,t:p.done+' of '+p.tq+' quiz'+(p.tq===1?'':'zes')});}
+  if(p.done){parts.push({v:p.acc,w:0.3,t:p.acc+'% accuracy'});}
+  var sk=streak();
+  if(exReady&&sk){parts.push({v:Math.min(100,Math.round(sk/7*100)),w:0.2,t:sk+' day'+(sk===1?'':'s')+' in a row'});}
+  var cm=0,ct=0;(items||[]).forEach(function(it){if(it.kind==='cards'&&it.cards&&it.cards.length){ct+=it.cards.length;cm+=mastered(it)}});
+  if(ct){parts.push({v:Math.round(cm/ct*100),w:0.1,t:cm+' of '+ct+' cards mastered'});}
+  parts.forEach(function(x){val+=x.v*x.w;wsum+=x.w});
+  return {pct:wsum?Math.max(0,Math.min(100,Math.round(val/wsum))):0,stats:parts.map(function(x){return x.t}).join(' · ')};
+}
+function homeHtml(){
+  var g=firstName(),p=homeProgress();
+  var un=unreadAnn(),pu=pollsToVote(),dmn=unreadList().length;
+  var sub=pu?(pu===1?'1 poll is open for you':pu+' polls are open for you'):(un?(un===1?'1 new announcement':un+' new announcements'):'Everything is up to date.');
+  var h='<div style="margin:16px 2px 2px"><h1 style="margin:0;font-size:22px">'+esc(greetWord())+(g?', '+esc(g):'')+'</h1><p class="sub" style="margin:4px 0 0">'+esc(sub)+'</p></div>';
+  h+='<div class="panel" style="margin-top:12px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b>Your progress</b><b style="color:var(--accent);font-size:19px">'+p.pct+'%</b></div><div class="pbar" style="margin-top:8px"><i style="width:'+p.pct+'%"></i></div><div class="by" style="margin-top:8px">'+(p.stats||'Finish a quiz or a flashcard round to start your progress.')+'</div></div>';
+  h+='<button class="dm" data-a="open" data-id="dm" style="margin-top:12px">'+I.chat+'<div><b>Direct Messages'+(dmn?' <span class="bdg">'+dmn+' new</span>':'')+'</b><span>Message the team</span></div></button>';
+  h+=examCard();
+  h+='<div class="row" style="margin-top:10px">'+(!isAdmin?'<button class="ghost" data-a="open" data-id="mist">Mistakes'+(misCount()?' ('+misCount()+')':'')+'</button>':'')+'<button class="ghost" data-a="open" data-id="polls">Polls'+(pu?' ('+pu+')':'')+'</button><button class="ghost" data-a="open" data-id="ann">Announcements'+(un?' ('+un+')':'')+'</button></div>';
+  h+='<h2 style="margin-top:18px">Modules</h2><input id="hs" class="hsearch" type="search" placeholder="Search all questions, cards and notes" dir="auto" value="'+esc(sq)+'"><div id="sres">'+searchHtml(sq)+'</div><div class="grid">';
+  MODULES.forEach(function(m){var n=count(m);
+    h+='<button class="mod" data-a="open" data-id="'+m+'"><div class="t">'+m+I.doc+'</div><div class="n">'+(!loaded?(failed?'Not connected':'Loading…'):(n?n+(n===1?' item':' items'):'No items yet'))+'</div></button>'});
+  h+='</div>'+offlinePanel();
+  return h;
+}
+/* ---------- export all notes into one PDF ---------- */
+function isAr(t){return /[\u0600-\u06FF]/.test(t)}
+function wrapLines(g,text,maxW){
+  var out=[],paras=String(text||'').split(/\n/);
+  paras.forEach(function(par){
+    var words=par.split(/\s+/),line='';
+    words.forEach(function(w){
+      var t=line?line+' '+w:w;
+      if(g.measureText(t).width>maxW&&line){out.push(line);line=w}
+      else line=t;
+    });
+    out.push(line);
+  });
+  return out;
+}
+function noteCanvas(n){
+  var W=900,PAD=56,cv=document.createElement('canvas'),g=cv.getContext('2d');
+  var head=140,foot=54;
+  var body='';
+  if(n.kind!=='draw')body=String(n.body||'');
+  g.font='400 21px system-ui,-apple-system,"Segoe UI",sans-serif';
+  var lines=body?wrapLines(g,body,W-PAD*2):[];
+  var lh=32;
+  var bodyH=lines.length?lines.length*lh+18:0;
+  var drawH=n.kind==='draw'?Math.min(1150,Math.max(420,W-2*PAD)):0;
+  var H=head+Math.max(bodyH,drawH,120)+foot;
+  cv.width=W;cv.height=Math.round(H);
+  g=cv.getContext('2d');
+  g.fillStyle='#ffffff';g.fillRect(0,0,W,cv.height);
+  g.fillStyle='#144071';g.fillRect(0,0,W,72);
+  g.fillStyle='#ffffff';g.font='700 26px system-ui,-apple-system,"Segoe UI",sans-serif';
+  g.textAlign='left';g.textBaseline='alphabetic';
+  g.fillText(String(n.title||'Untitled').slice(0,60),PAD,46);
+  g.fillStyle='#1a1b2e';g.font='400 15px system-ui,-apple-system,"Segoe UI",sans-serif';
+  g.fillText(fmtAt(n.at||Date.now())+' · '+(n.kind==='draw'?'Handwritten':'Text'),PAD,106);
+  g.strokeStyle='#dcd8ee';g.beginPath();g.moveTo(PAD,head-18);g.lineTo(W-PAD,head-18);g.stroke();
+  if(n.kind==='draw'){
+    var st=n.strokes||[],minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9;
+    st.forEach(function(s){var pts=s.p||[];for(var i=0;i<pts.length;i+=2){minX=Math.min(minX,pts[i]);maxX=Math.max(maxX,pts[i]);minY=Math.min(minY,pts[i+1]);maxY=Math.max(maxY,pts[i+1])}});
+    if(minX<1e8){
+      var bw=Math.max(1,maxX-minX),bh=Math.max(1,maxY-minY);
+      var availW=W-PAD*2,availH=cv.height-head-foot;
+      var sc=Math.min(availW/bw,availH/bh,1.6);
+      var ox=PAD+((availW-bw*sc)/2)-minX*sc, oy=head+((availH-bh*sc)/2)-minY*sc;
+      g.save();g.translate(ox,oy);g.scale(sc,sc);
+      st.forEach(function(s){ndStroke(g,s)});
+      g.restore();
+    }else{
+      g.fillStyle='#6c6f86';g.font='400 18px system-ui,sans-serif';g.fillText('(empty handwriting)',PAD,head+40);
+    }
+  }else{
+    g.fillStyle='#1a1b2e';g.font='400 21px system-ui,-apple-system,"Segoe UI",sans-serif';
+    var y=head+18;
+    lines.forEach(function(ln){
+      var ar=isAr(ln);
+      g.direction=ar?'rtl':'ltr';
+      g.textAlign=ar?'right':'left';
+      g.fillText(ln,ar?W-PAD:PAD,y);
+      y+=lh;
+    });
+    g.direction='ltr';g.textAlign='left';
+  }
+  g.fillStyle='#6c6f86';g.font='400 13px system-ui,sans-serif';g.textAlign='left';
+  g.fillText('Mediverse · '+(wmText()||'')+' · '+fmtAt(Date.now()),PAD,cv.height-22);
+  return cv;
+}
+function exportNotes(){
+  var list=(ex.nn||[]).slice().sort(function(a,b){return (a.at||0)-(b.at||0)});
+  if(!list.length){alert('You have no notes yet.');return}
+  if(!exReady){alert('Your notes are still loading.');return}
+  plLoad(function(fail){
+    if(fail){alert('The PDF maker could not load. Check your connection and try again.');return}
+    var P=window.PDFLib;
+    P.PDFDocument.create().then(function(doc){
+      var A4=[595.28,841.89],W=A4[0],H=A4[1],M=28;
+      return list.reduce(function(chain,n){
+        return chain.then(function(){
+          var cv=noteCanvas(n);
+          return new Promise(function(res){
+            cv.toBlob(function(b){
+              var fr=new FileReader();
+              fr.onload=function(){
+                var png=fr.result;
+                doc.embedPng(png).then(function(img){
+                  var pg=doc.addPage([W,H]);
+                  var availW=W-M*2,availH=H-M*2;
+                  var sc=Math.min(availW/img.width,availH/img.height);
+                  var iw=img.width*sc,ih=img.height*sc;
+                  pg.drawImage(img,{x:M+(availW-iw)/2,y:H-M-ih,width:iw,height:ih});
+                  res();
+                }).catch(function(){res()});
+              };
+              fr.readAsDataURL(b);
+            },'image/png');
+          });
+        });
+      },Promise.resolve()).then(function(){return doc.save()});
+    }).then(function(bytes){
+      var blob=new Blob([bytes],{type:'application/pdf'});
+      var url=URL.createObjectURL(blob);
+      var a=document.createElement('a');
+      var d=new Date();
+      a.href=url;
+      a.download='mediverse-notes-'+d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+'.pdf';
+      document.body.appendChild(a);a.click();
+      setTimeout(function(){URL.revokeObjectURL(url);a.remove()},10000);
+    }).catch(function(e){try{window.__exErr=String((e&&e.stack)||e)}catch(x){}alert('Could not build the PDF. Try again.')});
+  });
+}
 /* ---------- glossary: terms per module ---------- */
-var gloss=[],gReady=false,gq='',gEdit=null,gpop=null;
+var gloss=[],gReady=false,gq='',gEdit=null,gpop=null,gImp='',gBusy=false;
 (function(){
   if(document.getElementById('glcss'))return;
   var st=document.createElement('style');st.id='glcss';
@@ -807,7 +1026,7 @@ function glossSorted(mod){
   return o.filter(function(t){return (String(t.en||'')+' '+String(t.ar||'')+' '+String(t.page||'')).toLowerCase().indexOf(q)>=0});
 }
 function glossRow(t){
-  var h='<div class="item"><div style="min-width:0"><h3 dir="auto">'+esc(t.en||'')+'</h3><p dir="auto">'+esc(t.ar||'')+(t.page?' &middot; page '+esc(t.page):'')+'</p></div>';
+  var h='<div class="item"><div style="min-width:0"><h3 dir="auto">'+esc(t.en||'')+'</h3><div dir="auto" style="margin-top:3px">'+esc(t.ar||'')+'</div>'+(t.page?'<div class="by" style="margin-top:3px">Book page '+esc(t.page)+'</div>':'')+'</div>';
   if(isAdmin)h+='<div style="display:flex;gap:4px;flex:none"><button class="ghost" data-a="gedit" data-id="'+esc(t.id)+'">Edit</button><button class="del" data-a="gdel" data-id="'+esc(t.id)+'">Delete</button></div>';
   return h+'</div>';
 }
@@ -823,6 +1042,7 @@ function glossaryHtml(){
   h+='<div class="by">Terms in this module with a short explanation. Tap a highlighted word in a lecture or a note to see it here.</div>';
   h+='<input id="gq" type="search" placeholder="Search terms" dir="auto" value="'+esc(gq)+'" style="margin-top:10px">';
   h+='<div id="glist" style="margin-top:10px">'+glossListHtml()+'</div>';
+  if(isAdmin)h+='<div class="row" style="margin-top:10px"><button class="ghost" data-a="gimport"'+(gBusy?' disabled style="opacity:.6"':'')+'>Add starter terms</button>'+(gImp?'<span class="by" id="gimp">'+esc(gImp)+'</span>':'')+'</div>';
   if(isAdmin){
     h+='<form id="gf" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">'+
       '<input id="gen" placeholder="English term" maxlength="80" dir="ltr" required value="'+esc(e?e.en:'')+'">'+
@@ -842,6 +1062,45 @@ function addTerm(){
   var pr=gEdit?db.doc('glossary/'+gEdit).set(d):db.collection('glossary').add(d);
   pr.then(function(){gEdit=null;render()}).catch(function(){alert('Could not save. Check that the Firestore rules for glossary are published.')});
 }
+function importGloss(){
+  if(!db||!isAdmin||gBusy)return;
+  var mod=state.mod;
+  gBusy=true;gImp='Reading the list…';render();
+  fetch('glossary-hic.json').then(function(r){
+    if(!r||!r.ok)throw new Error('file');
+    return r.json();
+  }).then(function(arr){
+    if(!arr||!arr.length)throw new Error('empty');
+    var have={};
+    glossFor(mod).forEach(function(t){have[String(t.en||'').toLowerCase()]=1});
+    var add=[];
+    arr.forEach(function(t){
+      if((t.mod||'HIC')!==mod)return;
+      var en=String(t.en||'').trim(),ar=String(t.ar||'').trim();
+      if(!en||!ar)return;
+      var k=en.toLowerCase();
+      if(have[k])return;
+      have[k]=1;
+      add.push({en:en.slice(0,80),ar:ar.slice(0,400),page:(+t.page||null)});
+    });
+    if(!add.length){gBusy=false;gImp='Already there';render();return null}
+    var done=0,failed=0;
+    return add.reduce(function(chain,t){
+      return chain.then(function(){
+        return db.collection('glossary').add({mod:mod,en:t.en,ar:t.ar,page:t.page,by:me,at:Date.now()})
+          .then(function(){done++;if(done%10===0){gImp=done+' of '+add.length+' added…';render()}})
+          .catch(function(){failed++});
+      });
+    },Promise.resolve()).then(function(){
+      gBusy=false;
+      gImp=done+' added'+(failed?' · '+failed+' could not be added':'');
+      render();
+    });
+  }).catch(function(){
+    gBusy=false;gImp='Could not read glossary-hic.json. Upload it next to app.js.';
+    render();
+  });
+}
 function delTerm(id){
   if(!db||!isAdmin)return;
   db.doc('glossary/'+id).delete().then(function(){render()}).catch(function(){alert('Could not delete. Check the Firestore rules for glossary.')});
@@ -849,7 +1108,7 @@ function delTerm(id){
 function glossPopHtml(){
   if(!gpop)return '';
   var t=glossById(gpop);if(!t)return '';
-  return '<div id="gpop" style="position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:55;max-width:520px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 34px rgba(20,30,60,.2);padding:12px 14px">'+
+  return '<div id="gpop" style="position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:55;max-width:520px;margin:0 auto;max-height:62vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 34px rgba(20,30,60,.2);padding:12px 14px">'+
     '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><b dir="auto">'+esc(t.en||'')+'</b><button class="ghost" data-a="gclose" aria-label="Close">&#10005;</button></div>'+
     '<div dir="auto" style="margin-top:6px">'+esc(t.ar||'')+'</div>'+
     (t.page?'<div class="by" style="margin-top:6px">Book page '+esc(t.page)+'</div>':'')+'</div>';
@@ -1092,12 +1351,8 @@ function render(){
   if(authState==='out'){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML=signinHtml();return}
   if(gate){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML=gateHtml();return}
   markSeen();nav();notifyNew();var v=document.getElementById('view'),h='';
-  if(state.mod==='home'){
-    h='<h1>Mediverse</h1><p class="sub">Open a module to practise with the batch\'s quizzes and cards.</p><input id="hs" class="hsearch" type="search" placeholder="Search all questions, cards and notes" dir="auto" value="'+esc(sq)+'"><div id="sres">'+searchHtml(sq)+'</div><h2>Modules</h2><div class="grid">';
-    MODULES.forEach(function(m){var n=count(m);
-      h+='<button class="mod" data-a="open" data-id="'+m+'"><div class="t">'+m+I.doc+'</div><div class="n">'+(!loaded?(failed?'Not connected':'Loading…'):(n?n+(n===1?' item':' items'):'No items yet'))+'</div></button>'});
-    h+='</div>'+(loaded&&scoresReady?myProgressHtml():'')+(!isAdmin&&exReady?'<button class="dm" data-a="open" data-id="mist" style="margin-right:8px"><svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9L2.5 17.5A2 2 0 004.2 20.5h15.6a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/></svg><div><b>Mistakes notebook'+(misCount()?' <span class="bdg">'+misCount()+'</span>':'')+'</b><span>Review wrong answers</span></div></button>':'')+'<button class="dm" data-a="open" data-id="dm">'+'<svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"/></svg>'+'<div><b>Direct Messages'+(unreadList().length?' <span class="bdg">'+unreadList().length+' new</span>':'')+'</b><span>Message the team</span></div></button>'+'<button class="dm" data-a="open" data-id="polls" style="margin-right:8px">'+'<svg viewBox="0 0 24 24"><path d="M6 20V11M12 20V4M18 20v-7"/></svg>'+'<div><b>Polls'+(pollsToVote()?' <span class="bdg">'+pollsToVote()+' new</span>':'')+'</b><span>Vote on the batch\'s polls</span></div></button>'+'<button class="dm" data-a="open" data-id="ann">'+'<svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 10-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M13.7 21a2 2 0 01-3.4 0"/></svg>'+'<div><b>Announcements'+(unreadAnn()?' <span class="bdg">'+unreadAnn()+' new</span>':'')+'</b><span>News from the team</span></div></button>'+offlinePanel();
-  }else if(state.mod==='owner'&&isAdmin)h=ownerHtml();
+  if(state.mod==='home')h=homeHtml();
+  else if(state.mod==='owner'&&isAdmin)h=ownerHtml();
   else if(state.mod==='dm')h=dmHtml();
   else if(state.mod==='mist')h=mistHtml();
   else if(state.mod==='polls')h=pollsHtml();
@@ -1149,6 +1404,7 @@ document.addEventListener('click',function(e){
   else if(a==='ofdel')ofDel(b.dataset.u)
   else if(a==='ofclear'){if(confirm('Remove all files saved on this device? The site itself stays available offline.'))ofClear()}
   else if(a==='nnew')ndNew()
+  else if(a==='nexport')exportNotes()
   else if(a==='nopen')ndOpen(id)
   else if(a==='nclose'){ndFlush();nd=null;render()}
   else if(a==='nsave')ndSave(false)
@@ -1185,6 +1441,9 @@ document.addEventListener('click',function(e){
   else if(a==='gedit'){gEdit=id;render()}
   else if(a==='gcancel'){gEdit=null;render()}
   else if(a==='gdel'){if(confirm('Delete this term?'))delTerm(id)}
+  else if(a==='gimport')importGloss()
+  else if(a==='exseed')seedExams()
+  else if(a==='exdel')delExam(id)
   else if(a==='pdl'){var wi=items.filter(function(x){return x.id===id})[0]||{id:id,url:b.dataset.u||'',fileType:'application/pdf'};wmSave(wi,b.dataset.u||bookUrl(wi))}
   else if(a==='pvote'){
     var pp=polls.filter(function(x){return x.id===id})[0];if(!pp)return;
@@ -1309,6 +1568,7 @@ document.addEventListener('submit',function(e){
   else if(id==='pf')addPoll();
   else if(id==='af')addAnn();
   else if(id==='gf')addTerm();
+  else if(id==='exf')addExam();
   else if(id==='lf'){
     var ln=document.getElementById('ln').value.trim();if(!ln||!db)return;
     db.collection('lectures').add({mod:X(state.mod),name:ln,at:Date.now()}).then(function(){state.subj=ln;render()}).catch(function(){});
@@ -1444,6 +1704,7 @@ FB.start(async function(info){
     var cAn=lsGet('anns');if(cAn&&cAn.length){anns=cAn;annsReady=true}
     var cP=lsGet('polls');if(cP&&cP.length){polls=cP;pollsReady=true}
     var cG=lsGet('gloss');if(cG&&cG.length){gloss=cG;gReady=true}
+    var cX=lsGet('exams');if(cX&&cX.length){exams=cX;examsReady=true}
     ofRefresh();
     if(!isAdmin){try{var bs=await db.doc('blocked/'+(authEmail||'').toLowerCase()).get();if(bs.exists){blockedMe=true;render();return}}catch(e){}}
     try{var ps=await db.doc('profiles/'+me).get();if(ps.exists){profAt=ps.data().at||0;}if(ps.exists&&ps.data().u){username=ps.data().u;lsSet('un',username)}else{gate=true;var pu='';try{pu=localStorage.getItem('mv_pend_un')||''}catch(e){}if(/^[\p{L}\p{N}_.]{3,20}$/u.test(pu)){try{await db.doc('profiles/'+me).set({u:pu,email:(authEmail||'').toLowerCase(),n:authName||'',at:profAt||Date.now(),seen:Date.now()});username=pu;gate=false;profAt=profAt||Date.now();try{localStorage.removeItem('mv_pend_un')}catch(e){}}catch(e){}}}}catch(e){var cu=lsGet('un');if(cu)username=cu}
@@ -1459,6 +1720,9 @@ FB.start(async function(info){
     db.collection('announcements').orderBy('at','desc').onSnapshot(function(snap){
       anns=snap.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});annsReady=true;annsErr=false;lsSet('anns',anns);softRender();
     },function(){annsReady=true;annsErr=true;render()});
+    db.collection('exams').onSnapshot(function(snap){
+      exams=snap.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});examsReady=true;lsSet('exams',exams);softRender();
+    },function(){examsReady=true;softRender()});
     db.collection('glossary').onSnapshot(function(snap){
       gloss=snap.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});gReady=true;lsSet('gloss',gloss);softRender();
     },function(){gReady=true;softRender()});
