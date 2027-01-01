@@ -285,7 +285,7 @@ function mediaHtml(it){
     if(/^image\//.test(t))h+='<a href="'+esc(u)+'" target="_blank" rel="noopener"><img class="thumb" loading="lazy" src="'+esc(u)+'" alt="'+esc(it.title)+'"></a>';
     else if(/^video\//.test(t))h+='<video class="vid" controls preload="metadata" playsinline src="'+esc(u)+'"></video>';
     else h+='<a class="file" href="'+esc(u)+'" target="_blank" rel="noopener">Open '+esc(it.fileName||'file')+(it.size?' ('+fmt(it.size)+')':'')+'</a>';
-    h+='<div class="row">'+dlBtn(it,u)+ofBtn(u)+'</div>';
+    h+='<div class="row">'+pvBtn(it,1)+dlBtn(it,u)+ofBtn(u)+'</div>';
   }
   if(/^https:\/\//.test(it.link||'')){
     var y=ytId(it.link);
@@ -650,7 +650,7 @@ function bookHtml(it){
   var h='<div class="card"><div class="qhead"><div style="min-width:0"><h3 dir="auto">'+esc(it.title)+'</h3>'+metaLine(it)+(keys.length?'<br><span class="by">'+keys.length+' page note'+(keys.length===1?'':'s')+'</span>':'')+'</div><div style="display:flex;gap:4px"><button class="add sm" data-a="book" data-id="'+esc(it.id)+'">'+(open?'Close':'Open book')+'</button>'+delBtn(it.id,'item')+'</div></div>';
   if(!u)return h+'<p class="by" style="margin:8px 0 0">No file link on this item. Add it again as a PDF file or a direct https:// link that ends in .pdf.</p></div>';
   if(!open)return h+(it.text?'<p dir="auto" style="white-space:pre-wrap;margin:8px 0 0">'+esc(it.text)+'</p>':'')+'</div>';
-  h+='<div class="row" style="align-items:center;margin-top:10px"><button class="ghost" data-a="bgo" data-id="'+esc(it.id)+'" data-o="-1" aria-label="Previous page">&lsaquo;</button><input id="bpg-'+esc(it.id)+'" type="number" min="1" max="5000" inputmode="numeric" value="'+p+'" aria-label="Page number" style="width:84px;flex:none;text-align:center"><button class="ghost" data-a="bgo" data-id="'+esc(it.id)+'" data-o="1" aria-label="Next page">&rsaquo;</button><button class="ghost" data-a="bjump" data-id="'+esc(it.id)+'">Go to page</button><a class="ghost" href="'+esc(u)+'" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">Open in a new tab</a>'+dlBtn(it,u)+ofBtn(u)+'</div>';
+  h+='<div class="row" style="align-items:center;margin-top:10px"><button class="ghost" data-a="bgo" data-id="'+esc(it.id)+'" data-o="-1" aria-label="Previous page">&lsaquo;</button><input id="bpg-'+esc(it.id)+'" type="number" min="1" max="5000" inputmode="numeric" value="'+p+'" aria-label="Page number" style="width:84px;flex:none;text-align:center"><button class="ghost" data-a="bgo" data-id="'+esc(it.id)+'" data-o="1" aria-label="Next page">&rsaquo;</button><button class="ghost" data-a="bjump" data-id="'+esc(it.id)+'">Go to page</button>'+pvBtn(it,p)+'<a class="ghost" href="'+esc(u)+'" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">Open in a new tab</a>'+dlBtn(it,u)+ofBtn(u)+'</div>';
   if(keys.length)h+='<div class="pills" style="margin-top:8px">'+keys.map(function(k){return '<button class="pill sub-pill" data-a="bedit" data-id="'+esc(it.id)+'" data-p="'+esc(k)+'" aria-pressed="'+(String(p)===k)+'">p. '+esc(k)+'</button>'}).join('')+'</div>';
   h+='<iframe style="width:100%;height:65vh;min-height:300px;border:1px solid var(--line);border-radius:10px;margin-top:10px;background:var(--chip)" src="'+esc(bookSrc(it,p))+'" title="'+esc(it.title)+'" loading="lazy"></iframe>';
   h+='<div class="hint" style="margin-top:8px">If the book does not show here, tap "Open in a new tab". You can still write notes below.</div>';
@@ -666,6 +666,122 @@ function bookHtml(it){
     }).join('');
   }else h+='<div class="by" style="margin-top:10px">No notes yet.</div>';
   return h+'</div></div>';
+}
+/* ---------- PDF viewer: read files inside the site ---------- */
+var pv={open:false,it:null,url:'',page:1,zoom:1,doc:null,pages:0,lib:0},pvQ=[];
+function pvCan(it){return !!(it&&isPdf(it)&&bookUrl(it))}
+function pvBtn(it,pg){
+  if(!pvCan(it))return '';
+  return '<button class="add sm" data-a="pview" data-id="'+esc(it.id)+'" data-p="'+(pg||1)+'">View</button>';
+}
+function pvLib(cb){
+  if(window.pdfjsLib){cb(null);return}
+  pvQ.push(cb);
+  if(pv.lib)return;
+  pv.lib=1;
+  var s=document.createElement('script');
+  s.src='pdf.min.js';
+  s.onload=function(){
+    pv.lib=2;
+    try{window.pdfjsLib.GlobalWorkerOptions.workerSrc='pdf.worker.min.js'}catch(e){}
+    var q=pvQ;pvQ=[];q.forEach(function(f){f(null)});
+  };
+  s.onerror=function(){pv.lib=3;var q=pvQ;pvQ=[];q.forEach(function(f){f('failed')})};
+  document.head.appendChild(s);
+}
+function pvErr(msg){
+  var w=document.getElementById('pvw');
+  if(!w)return;
+  w.innerHTML='<div class="panel" style="margin:8px;max-width:520px"><div class="by" dir="auto">'+esc(msg)+'</div><div class="row" style="margin-top:10px"><a class="add sm" href="'+esc(absUrl(pv.url))+'" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block">Open the file</a><a class="ghost" href="'+esc(dlUrl(pv.url))+'" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">Download</a></div></div>';
+  var st=document.getElementById('pvs');if(st)st.textContent='Not shown here';
+}
+function pvStart(){
+  pvLib(function(fail){
+    if(fail){pvErr('The viewer could not start, so this file cannot be shown here. Use Download or open it in a new tab.');return}
+    if(!pv.open)return;
+    try{
+      window.pdfjsLib.getDocument({url:pv.url,isEvalSupported:false}).promise.then(function(doc){
+        if(!pv.open)return;
+        pv.doc=doc;pv.pages=doc.numPages||0;pvDraw();
+      }).catch(function(){pvErr('This file could not be opened in the viewer. Use Download or open it in a new tab.')});
+    }catch(e){pvErr('This file could not be opened in the viewer. Use Download or open it in a new tab.')}
+  });
+}
+function pvGo(n){
+  if(!pv.open)return;
+  var p=parseInt(n,10);if(!(p>0))p=1;
+  if(pv.pages&&p>pv.pages)p=pv.pages;
+  pv.page=p;
+  var i=document.getElementById('pvpg');if(i)i.value=p;
+  pvDraw();
+}
+function pvDraw(){
+  if(!pv.open||!pv.doc)return;
+  var p=pv.page;if(p<1)p=1;if(pv.pages&&p>pv.pages)p=pv.pages;pv.page=p;
+  var inp=document.getElementById('pvpg');if(inp&&String(inp.value)!==String(p))inp.value=p;
+  pv.doc.getPage(p).then(function(pg){
+    var wrap=document.getElementById('pvw'),cv=document.getElementById('pvc');
+    if(!wrap||!cv)return;
+    var base=pg.getViewport({scale:1});
+    var avail=Math.max(240,(wrap.clientWidth||360)-18);
+    var dpr=Math.min(window.devicePixelRatio||1,2);
+    var vp=pg.getViewport({scale:(avail/base.width)*pv.zoom*dpr});
+    cv.width=Math.round(vp.width);cv.height=Math.round(vp.height);
+    cv.style.width=Math.round(vp.width/dpr)+'px';cv.style.height=Math.round(vp.height/dpr)+'px';
+    var ctx=cv.getContext('2d');
+    ctx.save();ctx.fillStyle='#fff';ctx.fillRect(0,0,cv.width,cv.height);ctx.restore();
+    pg.render({canvasContext:ctx,viewport:vp}).promise.then(function(){
+      var st=document.getElementById('pvs');
+      if(st)st.textContent='Page '+p+' of '+pv.pages+' · '+Math.round(pv.zoom*100)+'%';
+    }).catch(function(){});
+  }).catch(function(){pvErr('This page could not be shown. Use Download instead.')});
+}
+function pvClose(keep){
+  var d=document.getElementById('pv');
+  if(d&&d.parentNode)d.parentNode.removeChild(d);
+  document.body.style.overflow='';
+  if(!keep){pv.open=false;pv.it=null;pv.doc=null;pv.pages=0}
+}
+function pvOpen(it,pg){
+  if(!pvCan(it))return;
+  pvClose(true);
+  pv.open=true;pv.it=it;pv.url=bookUrl(it);pv.page=Math.max(1,parseInt(pg,10)||1);pv.zoom=1;pv.doc=null;pv.pages=0;
+  var d=document.createElement('div');
+  d.id='pv';d.setAttribute('role','dialog');d.setAttribute('aria-label','File viewer');
+  d.style.cssText='position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column';
+  d.innerHTML='<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;padding-top:calc(10px + env(safe-area-inset-top,0px));background:var(--card);border-bottom:1px solid var(--line)">'+
+      '<button class="ghost" data-pv="close" aria-label="Close viewer" style="flex:none">&#10005;</button>'+
+      '<div style="min-width:0;flex:1"><div id="pvt" dir="auto" style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(it.title)+'</div><div class="by" id="pvs">Loading&hellip;</div></div>'+
+      '<a class="ghost" href="'+esc(dlUrl(pv.url))+'" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center;flex:none">Download</a>'+
+    '</div>'+
+    '<div id="pvw" style="flex:1;overflow:auto;-webkit-overflow-scrolling:touch;background:var(--chip);padding:8px;display:flex;justify-content:center;align-items:flex-start">'+
+      '<canvas id="pvc" style="max-width:100%;background:#fff;border-radius:4px;box-shadow:0 2px 10px rgba(20,30,60,.14)"></canvas>'+
+    '</div>'+
+    '<div style="display:flex;align-items:center;gap:6px;padding:8px 12px;padding-bottom:calc(8px + env(safe-area-inset-bottom,0px));background:var(--card);border-top:1px solid var(--line)">'+
+      '<button class="ghost" data-pv="prev" aria-label="Previous page" style="flex:none">&lsaquo;</button>'+
+      '<input id="pvpg" type="number" min="1" inputmode="numeric" aria-label="Page number" style="width:62px;flex:none;text-align:center;padding:8px">'+
+      '<button class="ghost" data-pv="next" aria-label="Next page" style="flex:none">&rsaquo;</button>'+
+      '<span style="flex:1"></span>'+
+      '<button class="ghost" data-pv="zo" aria-label="Zoom out" style="flex:none">&minus;</button>'+
+      '<button class="ghost" data-pv="zi" aria-label="Zoom in" style="flex:none">+</button>'+
+      '<button class="ghost" data-pv="fit" aria-label="Fit width" style="flex:none">Fit</button>'+
+    '</div>';
+  document.body.appendChild(d);
+  document.body.style.overflow='hidden';
+  d.addEventListener('click',function(e){
+    var b=e.target.closest('[data-pv]');
+    if(!b)return;
+    var k=b.dataset.pv;
+    if(k==='close')pvClose();
+    else if(k==='prev')pvGo(pv.page-1);
+    else if(k==='next')pvGo(pv.page+1);
+    else if(k==='zi'){pv.zoom=Math.min(4,Math.round((pv.zoom+0.25)*100)/100);pvDraw()}
+    else if(k==='zo'){pv.zoom=Math.max(0.5,Math.round((pv.zoom-0.25)*100)/100);pvDraw()}
+    else if(k==='fit'){pv.zoom=1;pvDraw()}
+  });
+  var pi=document.getElementById('pvpg');
+  if(pi)pi.addEventListener('change',function(){pvGo(pi.value)});
+  pvStart();
 }
 /* ---------- polls ---------- */
 function pollOpen(p){return !(p.closesAt&&p.closesAt<=Date.now())}
@@ -879,6 +995,7 @@ document.addEventListener('click',function(e){
   else if(a==='bedit'){bkPage[id]=Math.max(1,parseInt(b.dataset.p,10)||1);render()}
   else if(a==='bsave'){var bi=items.filter(function(x){return x.id===id})[0];if(bi)bookSave(bi)}
   else if(a==='bdelp'){var bd=items.filter(function(x){return x.id===id})[0];if(bd)bookDelPage(bd,b.dataset.p)}
+  else if(a==='pview'){var pi=items.filter(function(x){return x.id===id})[0];if(pi)pvOpen(pi,+b.dataset.p||1)}
   else if(a==='pvote'){
     var pp=polls.filter(function(x){return x.id===id})[0];if(!pp)return;
     if(pp.multi)castVote(pp,(psel[id]||[]).slice());

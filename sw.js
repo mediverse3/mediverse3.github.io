@@ -4,10 +4,11 @@
    student saved with "Save offline" (cache name: mediverse-files).
    Everything else goes to the network as usual. */
 
-var SHELL = 'mv-shell-v3';
+var SHELL = 'mv-shell-v4';
 var FILES = 'mediverse-files';
 var SHELL_FILES = [
   './', 'index.html', 'app.js', 'fb.js', 'firebase-config.js',
+  'pdf.min.js', 'pdf.worker.min.js',
   'logo.png', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest'
 ];
 
