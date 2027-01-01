@@ -3,7 +3,7 @@ const firebaseConfig = CFG.firebaseConfig, enableUploads = CFG.enableUploads;
 const CLD = CFG.cloudinary || {};
 const cldOn = !!(CLD.cloudName && CLD.uploadPreset && !/PASTE/.test(CLD.cloudName + CLD.uploadPreset));
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
-import { getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signOut }
+import { getAuth, onAuthStateChanged, GoogleAuthProvider, OAuthProvider, signInWithPopup, signInWithRedirect, signOut }
   from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { getFirestore, collection, doc, addDoc, setDoc, getDoc, deleteDoc, onSnapshot, query, orderBy as fsOrderBy }
   from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
@@ -69,6 +69,14 @@ async function loadStorage() {
 export const FB = {
   db,
   get storage() { return storageApi; },
+  signInYahoo: async () => {
+    const p = new OAuthProvider('yahoo.com');
+    try { await signInWithPopup(auth, p); }
+    catch (e) {
+      if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment')) await signInWithRedirect(auth, p);
+      else throw e;
+    }
+  },
   signIn: async () => {
     const p = new GoogleAuthProvider();
     try { await signInWithPopup(auth, p); }

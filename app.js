@@ -3,7 +3,7 @@ import {FB} from './fb.js';
 function X(m){return m==='HIC'?'SMU':m==='SMU'?'HIC':m}
 function XM(d){var o=Object.assign({},d.data(),{id:d.id});if(o.mod)o.mod=X(o.mod);return o}
 var MODULES=['HIC','GIT','CVS','IPC 3','IPC 2','RRS','SMU','HEM'];
-var STUDY=['Exam','Flashcards','Progress','Mistakes','Transcripts','Explanations','Summaries','Doctor Notes','Book','Portfolio','Practical'];
+var STUDY=['Exam','Flashcards','Progress','Mistakes','Transcripts','Explanations','Summaries','Doctor Notes','Book','Portfolio','Practical','Formatives','Extras','Previous Years','Schedule'];
 var SUBJECTS=['Anatomy','Histology','Physiology','Biochemistry','Pathology','Microbiology','Parasitology','Pharmacology'];
 var KINDS={quiz:'Interactive quiz',cards:'Flashcards',note:'Note card',media:'File / image / video / link'};
 var LEC_MODS=['IPC 2','IPC 3','HIC'];
@@ -16,6 +16,62 @@ var I={
 };
 var state={mod:'home',tab:null,subj:null,sec:'',dmId:null,o:{mod:'HIC',tab:'Exam',subj:'',sec:'',kind:'quiz',minutes:'',title:'',text:'',newSec:'',file:null,link:''}};
 var authState='loading',storageOn=false,authName='',authEmail='',username='',gate=false,gateMsg='',items=[],sections=[],lectures=[],assets=null,loaded=false,failed=false,db=null,user=null,me=null,isAdmin=false,names={};
+var bl={},blockedMe=false;
+var ex={notes:{},mis:{},box:{},days:{}},exReady=false,exT=null,openNote={},sq='';
+function today(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
+function saveEx(){
+  if(!db||!me||!exReady)return;
+  clearTimeout(exT);exT=setTimeout(function(){
+    var keep=Object.keys(ex.days).sort().slice(-60),dd={};keep.forEach(function(k){dd[k]=ex.days[k]});ex.days=dd;
+    db.doc('data/users/'+me+'/extras').set(ex).catch(function(){});
+  },1500);
+}
+function loadEx(){
+  if(!db||!me)return;
+  db.doc('data/users/'+me+'/extras').get().then(function(s){
+    if(s.exists){var d=s.data();ex={notes:d.notes||{},mis:d.mis||{},box:d.box||{},days:d.days||{}}}
+    exReady=true;softRender();
+  }).catch(function(){exReady=true});
+}
+function bump(n){if(!exReady)return;var t=today();ex.days[t]=(ex.days[t]||0)+(n||1);saveEx()}
+function streak(){
+  var n=0,d=new Date();
+  function key(x){return x.getFullYear()+'-'+('0'+(x.getMonth()+1)).slice(-2)+'-'+('0'+x.getDate()).slice(-2)}
+  if(!ex.days[key(d)])d.setDate(d.getDate()-1);
+  while(ex.days[key(d)]>0){n++;d.setDate(d.getDate()-1)}
+  return n;
+}
+var GOAL=10;
+function misCount(){return Object.keys(ex.mis).length}
+function itemText(it){
+  var t=it.title||'';
+  (it.questions||[]).forEach(function(q){t+=' '+q.q+' '+(q.o||[]).join(' ')});
+  (it.cards||[]).forEach(function(c){t+=' '+c.f+' '+c.b});
+  return (t+' '+(it.text||'')+' '+(it.subj||'')).toLowerCase();
+}
+function searchHtml(q){
+  q=(q||'').trim().toLowerCase();if(q.length<2)return '';
+  var r=items.filter(function(it){return itemText(it).indexOf(q)>=0}).slice(0,20);
+  if(!r.length)return '<div class="by" style="padding:6px 2px">No results.</div>';
+  return r.map(function(it){return '<button class="sres" data-a="goitem" data-id="'+esc(it.id)+'" dir="auto"><b>'+esc(it.title||'Untitled')+'</b><span class="by">'+esc(it.mod)+' › '+esc(it.tab)+(it.subj?' › '+esc(it.subj):'')+'</span></button>'}).join('');
+}
+function mistHtml(){
+  var keys=Object.keys(ex.mis).sort(function(a,b){return ex.mis[b].at-ex.mis[a].at}),h='<div class="head"><div><h1>Mistakes notebook</h1><p class="sub">Questions you answered wrong. Answer them right in a quiz, or tap Got it.</p></div><button class="home-btn" data-a="open" data-id="home">Home</button></div>',n=0;
+  keys.forEach(function(k){
+    var m=ex.mis[k],it=items.filter(function(x){return x.id===m.i})[0],q=it&&it.questions&&it.questions[m.q];
+    if(!q)return;n++;
+    h+='<div class="card"><div class="by" dir="auto">'+esc(it.title)+' · '+esc(it.mod)+'</div><div class="q"><b dir="auto">'+esc(q.q)+'</b>';
+    q.o.forEach(function(o,oi){h+='<div class="opt'+(oi===q.a?' ok':'')+'" dir="auto" style="pointer-events:none">'+String.fromCharCode(65+oi)+') '+esc(o)+'</div>'});
+    if(q.w)h+='<div class="why" dir="auto">'+esc(q.w)+'</div>';
+    h+='</div><div class="row"><button class="ghost" data-a="misgot" data-id="'+esc(k)+'">Got it</button></div></div>';
+  });
+  if(!n)h+='<div class="panel"><div class="empty"><b>No mistakes saved</b><span>Wrong answers from quizzes will show up here.</span></div></div>';
+  return h;
+}
+function noteBox(it){
+  var v=ex.notes[it.id]||'',o=openNote[it.id]||!!v&&false;
+  return '<details class="mynote" data-nd="'+esc(it.id)+'"'+(openNote[it.id]?' open':'')+'><summary>My note'+(v?' •':'')+'</summary><textarea data-note="'+esc(it.id)+'" dir="auto" placeholder="Only you can see this note" maxlength="4000">'+esc(v)+'</textarea></details>';
+}
 var act={visits:0,last:0,log:[]},actReady=false,actT=null,openAct={},acts={};
 var threads=[],msgs=[],unsubMsgs=null,msgsFor=null,profs=[],myThread=null,scoresReady=false,profAt=0,lastSync='',notifInit=false,lastNotif=0;
 var seenMap={};
@@ -83,7 +139,7 @@ window.addEventListener('pagehide',function(){if(actT){clearTimeout(actT);actT=n
 function fmtAt(ts){try{return new Date(ts).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}catch(e){return ''}}
 function myProgressHtml(){
   var p=progress();
-  return '<div class="panel"><h2 style="margin-top:0">My progress <span class="lvl">'+esc(p.lvl)+'</span></h2><div class="by">Quizzes done '+p.done+' / '+p.tq+' · accuracy '+p.acc+'% · only you can see this<br>The team can see how often you visit and which sections you open.</div><div class="pbar"><i style="width:'+Math.min(100,p.pct)+'%"></i></div></div>';
+  return '<div class="panel"><h2 style="margin-top:0">My progress <span class="lvl">'+esc(p.lvl)+'</span></h2><div class="by">Quizzes done '+p.done+' / '+p.tq+' · accuracy '+p.acc+'% · only you can see this<br>The team can see how often you visit and which sections you open.</div><div class="pbar"><i style="width:'+Math.min(100,p.pct)+'%"></i></div>'+(exReady?'<div class="by" style="margin-top:8px">Streak: '+streak()+' day'+(streak()===1?'':'s')+' · Today '+Math.min(GOAL,ex.days[today()]||0)+' / '+GOAL+' questions</div><div class="pbar"><i style="width:'+Math.min(100,Math.round(((ex.days[today()]||0)/GOAL)*100))+'%"></i></div>':'')+'</div>';
 }
 function actHtml(id){
   var a=acts[id],l=(a&&a.log)||[];
@@ -95,7 +151,7 @@ function studentsHtml(){
   var h='<div class="panel"><h2 style="margin-top:0">Students</h2><div class="stats"><div><b>'+profs.length+'</b><span>Signed in so far</span></div><div><b>'+act+'</b><span>Active in last 7 days</span></div></div>';
   if(!profs.length)return h+'<div class="empty"><span>No one has signed in yet.</span></div></div>';
   profs.slice().sort(function(a,b){return (b.seen||0)-(a.seen||0)}).forEach(function(p){
-    h+='<div class="stu" style="display:flex;gap:8px;align-items:flex-start;justify-content:space-between"><div style="min-width:0"><b dir="auto">'+(p.u?'@'+esc(p.u):'(no username yet)')+'</b><br><span class="by" dir="ltr">'+esc(p.email||'no email yet')+(p.n?' · '+esc(p.n):'')+'</span><br><span class="by">Last seen '+ago(p.seen)+' · '+((acts[p.id]&&acts[p.id].visits)||0)+' visits</span></div><button class="add sm" data-a="stuact" data-id="'+esc(p.id)+'">'+(openAct[p.id]?'Hide':'Activity')+'</button></div>'+(openAct[p.id]?actHtml(p.id):'');
+    h+='<div class="stu" style="display:flex;gap:8px;align-items:flex-start;justify-content:space-between"><div style="min-width:0"><b dir="auto">'+(p.u?'@'+esc(p.u):'(no username yet)')+'</b><br><span class="by" dir="ltr">'+esc(p.email||'no email yet')+(p.n?' · '+esc(p.n):'')+'</span>'+(bl[p.email]?' <span class="lvl" style="background:#c0392b">Blocked</span>':'')+'<br><span class="by">Last seen '+ago(p.seen)+' · '+((acts[p.id]&&acts[p.id].visits)||0)+' visits</span></div><div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end"><button class="add sm" data-a="stuact" data-id="'+esc(p.id)+'">'+(openAct[p.id]?'Hide':'Activity')+'</button>'+(p.id===me?'':(p.email?'<button class="add sm" data-a="stublock" data-id="'+esc(p.email)+'">'+(bl[p.email]?'Unblock':'Block')+'</button>':'')+'<button class="add sm" data-a="sturemove" data-id="'+esc(p.id)+'">Remove</button>')+'</div></div>'+(openAct[p.id]?actHtml(p.id):'');
   });
   return h+'</div>';
 }
@@ -157,7 +213,7 @@ var FORMAT={
 /* ---------- views ---------- */
 function nav(){
   var h='';
-  var list=[['home','Home',I.home],['dm','Direct Messages',I.chat]];
+  var list=[['home','Home',I.home],['dm','Direct Messages',I.chat]];if(!isAdmin)list.push(['mist','Mistakes',I.doc]);
   if(isAdmin)list.push(['owner','Owner',I.doc]);
   list=list.concat(MODULES.map(function(m){return[m,m,I.doc]}));
   var un=unreadList().length;
@@ -187,13 +243,21 @@ function quizHtml(it){
   }
   return h+'</div>';
 }
+function mastered(it){var n=0;(it.cards||[]).forEach(function(c,i){if((ex.box[it.id+':'+i]||0)>=3)n++});return n+' / '+(it.cards||[]).length}
+function nextCard(it,i){
+  var n=it.cards.length,m=9,j,k;
+  for(k=1;k<=n;k++){j=(i+k)%n;var b=ex.box[it.id+':'+j]||0;if(b<m)m=b}
+  for(k=1;k<=n;k++){j=(i+k)%n;if((ex.box[it.id+':'+j]||0)===m)return j}
+  return (i+1)%n;
+}
 function cardsHtml(it){
   var cs=it.cards||[],open=!!openIt[it.id],st=fc[it.id]||{i:0,flip:false};
   var h='<div class="card"><div class="qhead"><div style="min-width:0"><h3 dir="auto">'+esc(it.title)+'</h3><span class="by">Flashcards · '+cs.length+' cards · </span>'+metaLine(it)+'</div><div style="display:flex;gap:4px"><button class="add sm" data-a="toggle" data-id="'+esc(it.id)+'">'+(open?'Close':'Open')+'</button>'+delBtn(it.id,'item')+'</div></div>';
   if(open&&cs.length){
     var c=cs[st.i%cs.length];
     h+='<div class="flash'+(st.flip?' back':'')+'" dir="auto" data-a="flip" data-id="'+esc(it.id)+'" role="button" tabindex="0"><div><small>'+(st.flip?'Back':'Front')+' · tap to flip</small>'+esc(st.flip?c.b:c.f)+'</div></div>'+
-      '<div class="ctl"><button class="ghost" data-a="prev" data-id="'+esc(it.id)+'">Previous</button><span class="by">'+(st.i%cs.length+1)+' / '+cs.length+'</span><button class="ghost" data-a="next" data-id="'+esc(it.id)+'">Next</button></div>';
+      '<div class="ctl"><button class="ghost" data-a="prev" data-id="'+esc(it.id)+'">Previous</button><span class="by">'+(st.i%cs.length+1)+' / '+cs.length+' · Mastered '+mastered(it)+'</span><button class="ghost" data-a="next" data-id="'+esc(it.id)+'">Next</button></div>'+
+      (st.flip&&!isAdmin?'<div class="ctl"><button class="ghost" data-a="again" data-id="'+esc(it.id)+'">Again</button><button class="add sm" data-a="good" data-id="'+esc(it.id)+'">Got it</button></div>':'');
   }
   return h+'</div>';
 }
@@ -216,7 +280,7 @@ function mediaHtml(it){
   }
   return h+'</div>';
 }
-function itemHtml(it){return it.kind==='quiz'?quizHtml(it):it.kind==='cards'?cardsHtml(it):it.kind==='media'?mediaHtml(it):noteHtml(it)}
+function itemHtml(it){var h=it.kind==='quiz'?quizHtml(it):it.kind==='cards'?cardsHtml(it):it.kind==='media'?mediaHtml(it):noteHtml(it);return h+(exReady&&!isAdmin?noteBox(it):'')}
 
 function ownerHtml(){
   var o=state.o,secs=secsFor(o.mod,o.tab);
@@ -298,7 +362,7 @@ function moduleHtml(){
 }
 function signinHtml(){
   var logo=document.querySelector('.logo');
-  return '<div class="gate panel">'+(logo?'<img src="'+logo.src+'" alt="">':'')+'<h1 style="margin-top:12px">Mediverse</h1><p class="sub">Sign in with your Google account to continue.</p><button class="add" id="gsign" style="width:100%">Continue with Google</button><div class="by" id="smsg" role="status" style="margin-top:8px"></div></div>';
+  return '<div class="gate panel">'+(logo?'<img src="'+logo.src+'" alt="">':'')+'<h1 style="margin-top:12px">Mediverse</h1><p class="sub">Choose a username, then sign in. Returning students can leave the username empty.</p><input id="su" placeholder="Username (first time only)" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" dir="auto" style="width:100%;margin-bottom:10px"><button class="add" id="gsign" style="width:100%">Continue with Google</button><button class="ghost" id="ysign" style="width:100%;margin-top:8px">Continue with Yahoo</button><div class="by" style="margin-top:8px">No Google account? Use your Yahoo email.</div><div class="by" id="smsg" role="status" style="margin-top:8px"></div></div>';
 }
 function gateHtml(){
   var logo=document.querySelector('.logo');
@@ -307,30 +371,38 @@ function gateHtml(){
    (gateMsg&&/view-only/.test(gateMsg)?'<button class="ghost" style="margin-top:10px" data-a="skipgate">Continue as viewer</button>':'')+'</div>';
 }
 function render(){
+  window.__mvReady=true;if(loaded)window.__mvLoaded=true;if(window.__mvStuck&&authState!=='loading'){window.__mvStuck=false}
   var sob=document.getElementById('signout');if(sob)sob.hidden=authState!=='in';
   var wb=document.getElementById('who');if(wb){wb.hidden=!username;wb.textContent=username?'@'+username:''}
   if(authState==='loading'){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML='<div class="empty" style="padding:60px 0"><span>Loading…</span></div>';return}
+  if(blockedMe){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML='<div class="gate panel"><h1>Access removed</h1><p class="sub">The Mediverse team removed access for this account. If you think this is a mistake, contact the team.</p><button class="add" id="signout" style="width:100%">Sign out</button></div>';return}
   if(authState==='out'){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML=signinHtml();return}
   if(gate){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML=gateHtml();return}
   markSeen();nav();notifyNew();var v=document.getElementById('view'),h='';
   if(state.mod==='home'){
-    h='<h1>Mediverse</h1><p class="sub">Open a module to practise with the batch\'s quizzes and cards.</p><h2>Modules</h2><div class="grid">';
+    h='<h1>Mediverse</h1><p class="sub">Open a module to practise with the batch\'s quizzes and cards.</p><input id="hs" class="hsearch" type="search" placeholder="Search all questions, cards and notes" dir="auto" value="'+esc(sq)+'"><div id="sres">'+searchHtml(sq)+'</div><h2>Modules</h2><div class="grid">';
     MODULES.forEach(function(m){var n=count(m);
       h+='<button class="mod" data-a="open" data-id="'+m+'"><div class="t">'+m+I.doc+'</div><div class="n">'+(!loaded?(failed?'Not connected':'Loading…'):(n?n+(n===1?' item':' items'):'No items yet'))+'</div></button>'});
-    h+='</div>'+(loaded&&scoresReady?myProgressHtml():'')+'<button class="dm" data-a="open" data-id="dm">'+'<svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"/></svg>'+'<div><b>Direct Messages'+(unreadList().length?' <span class="bdg">'+unreadList().length+' new</span>':'')+'</b><span>Message the team</span></div></button>';
+    h+='</div>'+(loaded&&scoresReady?myProgressHtml():'')+(!isAdmin&&exReady?'<button class="dm" data-a="open" data-id="mist" style="margin-right:8px"><svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9L2.5 17.5A2 2 0 004.2 20.5h15.6a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/></svg><div><b>Mistakes notebook'+(misCount()?' <span class="bdg">'+misCount()+'</span>':'')+'</b><span>Review wrong answers</span></div></button>':'')+'<button class="dm" data-a="open" data-id="dm">'+'<svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"/></svg>'+'<div><b>Direct Messages'+(unreadList().length?' <span class="bdg">'+unreadList().length+' new</span>':'')+'</b><span>Message the team</span></div></button>';
   }else if(state.mod==='owner'&&isAdmin)h=ownerHtml();
   else if(state.mod==='dm')h=dmHtml();
+  else if(state.mod==='mist')h=mistHtml();
   else h=moduleHtml();
   v.innerHTML=h;
 }
 function softRender(){var a=document.activeElement;if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&document.getElementById('view').contains(a))return;render()}
-function go(m){logAct('Opened '+(m==='dm'?'Direct Messages':m==='owner'?'Owner page':m));state.mod=m;state.tab=null;state.subj=null;state.sec='';if(m==='dm'&&!isAdmin&&me)watchThread(me);render();window.scrollTo(0,0)}
+function go(m){logAct('Opened '+(m==='dm'?'Direct Messages':m==='owner'?'Owner page':m==='mist'?'Mistakes notebook':m));state.mod=m;state.tab=null;state.subj=null;state.sec='';if(m==='dm'&&!isAdmin&&me)watchThread(me);render();window.scrollTo(0,0)}
 
 /* ---------- events ---------- */
 document.addEventListener('click',function(e){
   var b=e.target.closest('[data-a],[data-m],#theme,#who,#gsign,#signout');if(!b)return;
   if(b.dataset.m){go(b.dataset.m);return}
-  if(b.id==='gsign'){var sm=document.getElementById('smsg');sm.textContent='Opening Google…';FB.signIn().catch(function(err){sm.textContent='Sign-in failed. '+((err&&err.message)||'')});return}
+  if(b.id==='gsign'||b.id==='ysign'){
+    var sm=document.getElementById('smsg'),su=document.getElementById('su'),pn=su?su.value.trim():'';
+    if(pn&&!/^[\p{L}\p{N}_.]{3,20}$/u.test(pn)){sm.textContent='Use 3 to 20 letters, numbers, dots or underscores for the username.';return}
+    try{if(pn)localStorage.setItem('mv_pend_un',pn);else localStorage.removeItem('mv_pend_un')}catch(e){}
+    var yh=b.id==='ysign';sm.textContent=yh?'Opening Yahoo…':'Opening Google…';
+    (yh?FB.signInYahoo():FB.signIn()).catch(function(err){sm.textContent=(yh&&err&&err.code==='auth/operation-not-allowed'?'Yahoo sign-in is not enabled yet. ':'Sign-in failed. ')+((err&&err.message)||'')});return}
   if(b.id==='signout'){if(confirm('Sign out of Mediverse?'))FB.signOut().then(function(){location.reload()}).catch(function(){location.reload()});return}
   if(b.id==='who'){gate=true;gateMsg='';render();var u=document.getElementById('un');if(u)u.focus();return}
   if(b.id==='theme'){var r=document.documentElement,dark=r.dataset.theme?r.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;r.dataset.theme=dark?'light':'dark';return}
@@ -342,9 +414,28 @@ document.addEventListener('click',function(e){
   else if(a==='sec'){state.sec=id;render()}
   else if(a==='toggle'){openIt[id]=!openIt[id];if(openIt[id]){tmStart(id);var ti=items.filter(function(x){return x.id===id})[0];if(ti)logAct('Opened '+(ti.kind==='quiz'?'quiz':ti.kind==='cards'?'flashcards':'item')+': '+ti.title)}else delete tm[id];render()}
   else if(a==='stuact'){openAct[id]=!openAct[id];render()}
+  else if(a==='again'||a==='good'){
+    var ci=items.filter(function(x){return x.id===id})[0];if(!ci||!ci.cards)return;
+    var f3=fc[id]=fc[id]||{i:0,flip:false},key=id+':'+(f3.i%ci.cards.length),bx=ex.box[key]||0;
+    ex.box[key]=a==='good'?Math.min(3,bx+1):0;bump(1);saveEx();
+    f3.i=nextCard(ci,f3.i%ci.cards.length);f3.flip=false;render();
+  }
+  else if(a==='goitem'){
+    var gi=items.filter(function(x){return x.id===id})[0];if(!gi)return;
+    state.mod=gi.mod;state.tab=gi.tab;state.subj=gi.subj||null;state.sec=gi.sec||'';openIt[id]=true;if(gi.kind==='quiz')tmStart(id);
+    logAct('Opened '+(gi.kind==='quiz'?'quiz':'item')+': '+gi.title);sq='';render();window.scrollTo(0,0);
+  }
+  else if(a==='misgot'){delete ex.mis[id];saveEx();render()}
+  else if(a==='stublock'||a==='sturemove'){
+    if(b.dataset.armed!=='1'){b.dataset.armed='1';b.dataset.label=b.textContent;b.textContent='Tap again';setTimeout(function(){if(b.isConnected){b.dataset.armed='';b.textContent=b.dataset.label}},3000);return}
+    if(!isAdmin||!db)return;
+    if(a==='stublock'){var em=String(id).toLowerCase();(bl[em]?db.doc('blocked/'+em).delete():db.doc('blocked/'+em).set({at:Date.now()})).catch(function(){alert('Could not save. Check that the Firestore rules are published.')})}
+    else{Promise.all([db.doc('profiles/'+id).delete(),db.doc('activity/'+id).delete(),db.doc('data/users/'+id+'/scores').delete()]).catch(function(){alert('Could not remove. Check that the Firestore rules are published.')})}
+  }
   else if(a==='opt'){
     var it=items.filter(function(x){return x.id===id})[0];if(!it)return;
-    var tt=tmState(it);if(tt&&tt.over)return;var st=qa[id]=qa[id]||{};st[+b.dataset.q]=+b.dataset.o;
+    var tt=tmState(it);if(tt&&tt.over)return;var st=qa[id]=qa[id]||{};var qn=+b.dataset.q,ch=+b.dataset.o;if(st[qn]!=null)return;st[qn]=ch;
+    if(!isAdmin&&exReady){var mk=id+':'+qn;if(ch!==it.questions[qn].a)ex.mis[mk]={i:id,q:qn,at:Date.now()};else delete ex.mis[mk];bump(1)}
     var n=it.questions.length,done=0,right=0;
     it.questions.forEach(function(q,qi){if(st[qi]!=null){done++;if(st[qi]===q.a)right++}});
     if(done===n){saveScore(id,right,n);if(tm[id]&&!tm[id].end)tm[id].end=Date.now()}
@@ -389,12 +480,15 @@ document.addEventListener('change',function(e){
 });
 document.addEventListener('input',function(e){
   var i=e.target.id,o=state.o;
+  if(i==='hs'){sq=e.target.value;var sr=document.getElementById('sres');if(sr)sr.innerHTML=searchHtml(sq);return}
+  if(e.target.dataset&&e.target.dataset.note){var nid=e.target.dataset.note,v=e.target.value;if(v.trim())ex.notes[nid]=v;else delete ex.notes[nid];saveEx();return}
   if(i==='o-min')o.minutes=e.target.value;
   else if(i==='ti')o.title=e.target.value;
   else if(i==='tx'){o.text=e.target.value;var p=document.getElementById('pv');if(p)p.textContent=previewText()}
   else if(i==='o-newsec')o.newSec=e.target.value;
   else if(i==='o-link'){o.link=e.target.value;var p2=document.getElementById('pv');if(p2)p2.textContent=previewText()}
 });
+document.addEventListener('toggle',function(e){var d=e.target;if(d&&d.dataset&&d.dataset.nd)openNote[d.dataset.nd]=d.open},true);
 document.addEventListener('submit',function(e){
   var id=e.target.id;e.preventDefault();
   if(id==='ug'){saveUsername();return}
@@ -529,7 +623,8 @@ FB.start(async function(info){
   try{
     me=info.uid;authName=info.name||'';authEmail=info.email||'';loadSeen();isAdmin=info.admin;db=FB.db;assets=FB.storage;storageOn=!!assets;
     authState='in';
-    try{var ps=await db.doc('profiles/'+me).get();if(ps.exists){profAt=ps.data().at||0;}if(ps.exists&&ps.data().u)username=ps.data().u;else gate=true}catch(e){}
+    if(!isAdmin){try{var bs=await db.doc('blocked/'+(authEmail||'').toLowerCase()).get();if(bs.exists){blockedMe=true;render();return}}catch(e){}}
+    try{var ps=await db.doc('profiles/'+me).get();if(ps.exists){profAt=ps.data().at||0;}if(ps.exists&&ps.data().u)username=ps.data().u;else{gate=true;var pu='';try{pu=localStorage.getItem('mv_pend_un')||''}catch(e){}if(/^[\p{L}\p{N}_.]{3,20}$/u.test(pu)){try{await db.doc('profiles/'+me).set({u:pu,email:(authEmail||'').toLowerCase(),n:authName||'',at:profAt||Date.now(),seen:Date.now()});username=pu;gate=false;profAt=profAt||Date.now();try{localStorage.removeItem('mv_pend_un')}catch(e){}}catch(e){}}}}catch(e){}
     render();
     var timer=setTimeout(function(){if(!loaded){failed=true;render()}},10000);
     db.collection('items').orderBy('at','desc').onSnapshot(function(snap){
@@ -541,6 +636,8 @@ FB.start(async function(info){
     db.doc('data/users/'+me+'/scores').onSnapshot(function(s){if(s.exists){var d=s.data();for(var k in d)scores[k]=d[k]}scoresReady=true;softRender();syncProfile()},function(){scoresReady=true});
     if(!isAdmin)db.doc('threads/'+me).onSnapshot(function(s){myThread=s.exists?Object.assign({},s.data(),{id:me}):null;softRender()},function(){});
     initAct();
+    if(!isAdmin)loadEx();
+    if(isAdmin)db.collection('blocked').onSnapshot(function(sn){bl={};sn.docs.forEach(function(d){bl[d.id]=1});softRender()},function(){});
     if(isAdmin)db.collection('activity').onSnapshot(function(sn){acts={};sn.docs.forEach(function(d){acts[d.id]=d.data()});softRender()},function(){});
     if(isAdmin)db.collection('profiles').onSnapshot(function(sn){profs=sn.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});softRender()},function(){});
     if(isAdmin){db.collection('threads').orderBy('lastAt','desc').onSnapshot(function(sn){threads=sn.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});softRender()},function(){})}
