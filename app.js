@@ -3,7 +3,7 @@ import {FB} from './fb.js';
 function X(m){return m==='HIC'?'SMU':m==='SMU'?'HIC':m}
 function XM(d){var o=Object.assign({},d.data(),{id:d.id});if(o.mod)o.mod=X(o.mod);return o}
 var MODULES=['HIC','GIT','CVS','IPC 3','IPC 2','RRS','SMU','HEM'];
-var STUDY=['Exam','Flashcards','Progress','Mistakes','Transcripts','Explanations','Summaries','Doctor Notes','Book','Portfolio','Practical','Formatives','Extras','Previous Years','Schedule'];
+var STUDY=['Exam','Flashcards','Progress','Mistakes','Transcripts','Explanations','Summaries','Doctor Notes','Book','Portfolio','Practical','Formatives','Extras','Previous Years','Glossary','Schedule'];
 var SUBJECTS=['Anatomy','Histology','Physiology','Biochemistry','Pathology','Microbiology','Parasitology','Pharmacology'];
 var KINDS={quiz:'Interactive quiz',cards:'Flashcards',note:'Note card',media:'File / image / video / link'};
 var LEC_MODS=['IPC 2','IPC 3','HIC'];
@@ -360,6 +360,7 @@ function moduleHtml(){
     if(state.subj)h+='<div class="row"><button class="ghost" data-a="dellec" data-id="'+esc(state.subj)+'">Delete this lecture tab</button></div>';
   }
   if(!state.tab)return h+'<div class="panel"><div class="empty"><div class="ic">'+I.doc+'</div><b>Choose a study tab</b><span>Pick a tab above to open its quizzes, cards and notes.</span></div></div>';
+  if(state.tab==='Glossary')return h+glossaryHtml();
   var secs=secsFor(state.mod,state.tab);
   h+='<div class="panel"><h2 style="margin-top:0">'+esc(state.tab)+(state.subj?' · '+esc(state.subj):'')+'</h2>';
   h+='<div class="pills"><button class="pill sub-pill" data-a="sec" data-id="" aria-pressed="'+(state.sec==='')+'">General</button>';
@@ -789,6 +790,107 @@ function pvOpen(it,pg){
   if(pi)pi.addEventListener('change',function(){pvGo(pi.value)});
   pvStart();
 }
+/* ---------- glossary: terms per module ---------- */
+var gloss=[],gReady=false,gq='',gEdit=null,gpop=null;
+(function(){
+  if(document.getElementById('glcss'))return;
+  var st=document.createElement('style');st.id='glcss';
+  st.textContent='.gl{color:var(--accent);border-bottom:1px dashed var(--accent);cursor:pointer}.gl:active{background:var(--accent-soft)}';
+  document.head.appendChild(st);
+})();
+function glossFor(mod){return gloss.filter(function(t){return t.mod===mod})}
+function glossById(id){var a=gloss.filter(function(t){return t.id===id});return a.length?a[0]:null}
+function glossSorted(mod){
+  var q=String(gq||'').toLowerCase();
+  var o=glossFor(mod).slice().sort(function(a,b){var x=String(a.en||'').toLowerCase(),y=String(b.en||'').toLowerCase();return x<y?-1:x>y?1:0});
+  if(!q)return o;
+  return o.filter(function(t){return (String(t.en||'')+' '+String(t.ar||'')+' '+String(t.page||'')).toLowerCase().indexOf(q)>=0});
+}
+function glossRow(t){
+  var h='<div class="item"><div style="min-width:0"><h3 dir="auto">'+esc(t.en||'')+'</h3><p dir="auto">'+esc(t.ar||'')+(t.page?' &middot; page '+esc(t.page):'')+'</p></div>';
+  if(isAdmin)h+='<div style="display:flex;gap:4px;flex:none"><button class="ghost" data-a="gedit" data-id="'+esc(t.id)+'">Edit</button><button class="del" data-a="gdel" data-id="'+esc(t.id)+'">Delete</button></div>';
+  return h+'</div>';
+}
+function glossListHtml(){
+  var list=glossSorted(state.mod);
+  if(!gReady)return '<div class="by">Loading terms&hellip;</div>';
+  if(!list.length)return '<div class="by">'+(gq?'No term matches your search.':(isAdmin?'No terms yet. Add the first one above.':'No terms in this module yet.'))+'</div>';
+  return list.map(glossRow).join('');
+}
+function glossaryHtml(){
+  var e=gEdit?glossById(gEdit):null;
+  var h='<div class="panel glpanel"><h2 style="margin-top:0">Glossary'+(gEdit?' &middot; editing':'')+'</h2>';
+  h+='<div class="by">Terms in this module with a short explanation. Tap a highlighted word in a lecture or a note to see it here.</div>';
+  h+='<input id="gq" type="search" placeholder="Search terms" dir="auto" value="'+esc(gq)+'" style="margin-top:10px">';
+  h+='<div id="glist" style="margin-top:10px">'+glossListHtml()+'</div>';
+  if(isAdmin){
+    h+='<form id="gf" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">'+
+      '<input id="gen" placeholder="English term" maxlength="80" dir="ltr" required value="'+esc(e?e.en:'')+'">'+
+      '<input id="gar" placeholder="الشرح بالعربي" maxlength="400" dir="rtl" required value="'+esc(e?e.ar:'')+'">'+
+      '<input id="gpg" type="number" min="1" max="5000" inputmode="numeric" placeholder="Book page (optional)" value="'+esc(e&&e.page?e.page:'')+'">'+
+      '<div class="row"><button class="add sm" type="submit">'+(e?'Save changes':'Add term')+'</button>'+(e?'<button class="ghost" type="button" data-a="gcancel">Cancel</button>':'')+'</div></form>';
+  }
+  return h+'</div>';
+}
+function addTerm(){
+  if(!db||!me||!isAdmin)return;
+  var en=String((document.getElementById('gen')||{}).value||'').trim();
+  var ar=String((document.getElementById('gar')||{}).value||'').trim();
+  var pg=parseInt((document.getElementById('gpg')||{}).value,10);
+  if(!en||!ar){alert('Write the term and its explanation.');return}
+  var d={mod:state.mod,en:en.slice(0,80),ar:ar.slice(0,400),page:pg>0?pg:null,by:me,at:Date.now()};
+  var pr=gEdit?db.doc('glossary/'+gEdit).set(d):db.collection('glossary').add(d);
+  pr.then(function(){gEdit=null;render()}).catch(function(){alert('Could not save. Check that the Firestore rules for glossary are published.')});
+}
+function delTerm(id){
+  if(!db||!isAdmin)return;
+  db.doc('glossary/'+id).delete().then(function(){render()}).catch(function(){alert('Could not delete. Check the Firestore rules for glossary.')});
+}
+function glossPopHtml(){
+  if(!gpop)return '';
+  var t=glossById(gpop);if(!t)return '';
+  return '<div id="gpop" style="position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:55;max-width:520px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 34px rgba(20,30,60,.2);padding:12px 14px">'+
+    '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><b dir="auto">'+esc(t.en||'')+'</b><button class="ghost" data-a="gclose" aria-label="Close">&#10005;</button></div>'+
+    '<div dir="auto" style="margin-top:6px">'+esc(t.ar||'')+'</div>'+
+    (t.page?'<div class="by" style="margin-top:6px">Book page '+esc(t.page)+'</div>':'')+'</div>';
+}
+function glossify(){
+  if(!gloss.length)return;
+  var view=document.getElementById('view');if(!view)return;
+  var terms=gloss.filter(function(t){return t.en&&String(t.en).length>2});
+  if(!terms.length)return;
+  terms=terms.slice().sort(function(a,b){return String(b.en).length-String(a.en).length});
+  var map={};terms.forEach(function(t){map[String(t.en).toLowerCase()]=t});
+  var rx=new RegExp('\\b('+terms.map(function(t){return String(t.en).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}).join('|')+')\\b','gi');
+  var w=document.createTreeWalker(view,NodeFilter.SHOW_TEXT,{acceptNode:function(n){
+    var p=n.parentNode;if(!p)return NodeFilter.FILTER_REJECT;
+    var tg=p.nodeName;
+    if(tg==='BUTTON'||tg==='SCRIPT'||tg==='STYLE'||tg==='TEXTAREA'||tg==='INPUT'||tg==='OPTION'||tg==='CANVAS')return NodeFilter.FILTER_REJECT;
+    if(p.closest&&(p.closest('.gl')||p.closest('#gpop')||p.closest('.glpanel')))return NodeFilter.FILTER_REJECT;
+    return NodeFilter.FILTER_ACCEPT;
+  }});
+  var nodes=[],n;while((n=w.nextNode()))nodes.push(n);
+  nodes.forEach(function(node){
+    var str=node.nodeValue;if(!str||str.length<3)return;
+    rx.lastIndex=0;if(!rx.test(str))return;
+    rx.lastIndex=0;
+    var frag=document.createDocumentFragment(),last=0,m;
+    while((m=rx.exec(str))){
+      if(m.index>last)frag.appendChild(document.createTextNode(str.slice(last,m.index)));
+      var t=map[m[1].toLowerCase()];
+      if(t){
+        var sp=document.createElement('span');
+        sp.className='gl';sp.setAttribute('data-a','gterm');sp.setAttribute('data-id',t.id);
+        sp.setAttribute('role','button');sp.setAttribute('tabindex','0');
+        sp.textContent=m[0];
+        frag.appendChild(sp);
+      }else frag.appendChild(document.createTextNode(m[0]));
+      last=m.index+m[0].length;
+    }
+    if(last<str.length)frag.appendChild(document.createTextNode(str.slice(last)));
+    node.parentNode.replaceChild(frag,node);
+  });
+}
 /* ---------- watermark: the student's name on what they read and keep ---------- */
 var plLib=0,plQ=[];
 function wmText(){
@@ -1002,7 +1104,9 @@ function render(){
   else if(state.mod==='ann')h=annHtml();
   else if(state.mod==='notes')h=notesHtml();
   else h=moduleHtml();
+  if(gpop)h+=glossPopHtml();
   v.innerHTML=h;
+  if(state.mod!=='home'&&state.mod!=='polls'&&state.mod!=='ann'&&state.mod!=='dm'&&state.mod!=='mist'&&state.mod!=='owner')glossify();
   if(state.mod==='notes'&&nd&&nd.kind==='draw')ndPaint();
   offBanner();
 }
@@ -1076,6 +1180,11 @@ document.addEventListener('click',function(e){
   else if(a==='bsave'){var bi=items.filter(function(x){return x.id===id})[0];if(bi)bookSave(bi)}
   else if(a==='bdelp'){var bd=items.filter(function(x){return x.id===id})[0];if(bd)bookDelPage(bd,b.dataset.p)}
   else if(a==='pview'){var pi=items.filter(function(x){return x.id===id})[0];if(pi)pvOpen(pi,+b.dataset.p||1)}
+  else if(a==='gterm'){gpop=id;render()}
+  else if(a==='gclose'){gpop=null;render()}
+  else if(a==='gedit'){gEdit=id;render()}
+  else if(a==='gcancel'){gEdit=null;render()}
+  else if(a==='gdel'){if(confirm('Delete this term?'))delTerm(id)}
   else if(a==='pdl'){var wi=items.filter(function(x){return x.id===id})[0]||{id:id,url:b.dataset.u||'',fileType:'application/pdf'};wmSave(wi,b.dataset.u||bookUrl(wi))}
   else if(a==='pvote'){
     var pp=polls.filter(function(x){return x.id===id})[0];if(!pp)return;
@@ -1181,6 +1290,7 @@ document.addEventListener('change',function(e){
 document.addEventListener('input',function(e){
   var i=e.target.id,o=state.o;
   if(i==='hs'){sq=e.target.value;var sr=document.getElementById('sres');if(sr)sr.innerHTML=searchHtml(sq);return}
+  if(i==='gq'){gq=e.target.value;var gl=document.getElementById('glist');if(gl)gl.innerHTML=glossListHtml();return}
   if(e.target.dataset&&e.target.dataset.note){var nid=e.target.dataset.note,v=e.target.value;if(v.trim())ex.notes[nid]=v;else delete ex.notes[nid];saveEx();return}
   if(i==='o-min')o.minutes=e.target.value;
   else if(i==='ti')o.title=e.target.value;
@@ -1198,6 +1308,7 @@ document.addEventListener('submit',function(e){
   else if(id==='of')addContent();
   else if(id==='pf')addPoll();
   else if(id==='af')addAnn();
+  else if(id==='gf')addTerm();
   else if(id==='lf'){
     var ln=document.getElementById('ln').value.trim();if(!ln||!db)return;
     db.collection('lectures').add({mod:X(state.mod),name:ln,at:Date.now()}).then(function(){state.subj=ln;render()}).catch(function(){});
@@ -1332,6 +1443,7 @@ FB.start(async function(info){
     var cLe=lsGet('lectures');if(cLe)lectures=cLe;
     var cAn=lsGet('anns');if(cAn&&cAn.length){anns=cAn;annsReady=true}
     var cP=lsGet('polls');if(cP&&cP.length){polls=cP;pollsReady=true}
+    var cG=lsGet('gloss');if(cG&&cG.length){gloss=cG;gReady=true}
     ofRefresh();
     if(!isAdmin){try{var bs=await db.doc('blocked/'+(authEmail||'').toLowerCase()).get();if(bs.exists){blockedMe=true;render();return}}catch(e){}}
     try{var ps=await db.doc('profiles/'+me).get();if(ps.exists){profAt=ps.data().at||0;}if(ps.exists&&ps.data().u){username=ps.data().u;lsSet('un',username)}else{gate=true;var pu='';try{pu=localStorage.getItem('mv_pend_un')||''}catch(e){}if(/^[\p{L}\p{N}_.]{3,20}$/u.test(pu)){try{await db.doc('profiles/'+me).set({u:pu,email:(authEmail||'').toLowerCase(),n:authName||'',at:profAt||Date.now(),seen:Date.now()});username=pu;gate=false;profAt=profAt||Date.now();try{localStorage.removeItem('mv_pend_un')}catch(e){}}catch(e){}}}}catch(e){var cu=lsGet('un');if(cu)username=cu}
@@ -1347,6 +1459,9 @@ FB.start(async function(info){
     db.collection('announcements').orderBy('at','desc').onSnapshot(function(snap){
       anns=snap.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});annsReady=true;annsErr=false;lsSet('anns',anns);softRender();
     },function(){annsReady=true;annsErr=true;render()});
+    db.collection('glossary').onSnapshot(function(snap){
+      gloss=snap.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});gReady=true;lsSet('gloss',gloss);softRender();
+    },function(){gReady=true;softRender()});
     db.collection('polls').orderBy('at','desc').onSnapshot(function(snap){
       polls=snap.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});pollsReady=true;pollsErr=false;lsSet('polls',polls);softRender();
     },function(){pollsReady=true;pollsErr=true;render()});

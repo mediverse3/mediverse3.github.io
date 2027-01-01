@@ -1,0 +1,39 @@
+/* ===== Glossary — Firestore rules =====
+   Paste the match /glossary block inside your existing file's
+    match /databases/{database}/documents {  ...  }  section, then
+   Firebase Console -> Firestore Database -> Rules -> Publish.
+   It reuses the same isAdmin() helper the polls rules use (admins
+   collection keyed by the admin's lowercase email, as fb.js checks).
+*/
+
+match /glossary/{termId} {
+
+  /* Any signed-in student can read the terms of any module. */
+  allow read: if request.auth != null;
+
+  /* Only an admin adds a term. */
+  allow create: if isAdmin()
+    && request.resource.data.keys().hasAll(['mod','en','ar','page','by','at'])
+    && request.resource.data.mod is string
+    && request.resource.data.mod.size() > 0
+    && request.resource.data.mod.size() <= 12
+    && request.resource.data.en is string
+    && request.resource.data.en.size() > 0
+    && request.resource.data.en.size() <= 80
+    && request.resource.data.ar is string
+    && request.resource.data.ar.size() > 0
+    && request.resource.data.ar.size() <= 400
+    && request.resource.data.by == request.auth.uid;
+
+  /* Only an admin edits a term, and the module cannot be moved. */
+  allow update: if isAdmin()
+    && request.resource.data.mod == resource.data.mod
+    && request.resource.data.en is string
+    && request.resource.data.en.size() > 0
+    && request.resource.data.en.size() <= 80
+    && request.resource.data.ar is string
+    && request.resource.data.ar.size() > 0
+    && request.resource.data.ar.size() <= 400;
+
+  allow delete: if isAdmin();
+}

@@ -1,0 +1,9 @@
+Starter terms for HIC (type them in the Glossary tab, or change them)
+=====================================================================
+English term          | Arabic explanation                        | Book page
+Necrosis              | موت الأنسجة والخلايا في الجسم             | 12
+Apoptosis             | الموت المبرمج للخلية                      | 15
+Hypoxia               | نقص الأكسجين الواصل للأنسجة               | 8
+Ischaemia             | نقص وصول الدم للعضو                       | 9
+Coagulative necrosis  | تخثر البروتين داخل الخلية الميتة          | 13
+Caseous necrosis      | necrosis جبني المنظر (السل)               | 14
