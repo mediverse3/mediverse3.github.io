@@ -347,6 +347,7 @@ function dmHtml(){
 }
 function moduleHtml(){
   var h='<div class="head"><div><h1>'+esc(state.mod)+'</h1><p class="sub">Study tools and materials in this module</p></div><button class="home-btn" data-a="open" data-id="home">Home</button></div>';
+  h+=contCard();
   h+='<input id="hs" class="hsearch" type="search" placeholder="Search all questions, cards and notes" dir="auto" value="'+esc(sq)+'"><div id="sres">'+searchHtml(sq)+'</div>';
   h+='<h2>Study tabs</h2><div class="pills">';
   STUDY.forEach(function(t){h+='<button class="pill" data-a="tab" data-id="'+t+'" aria-pressed="'+(state.tab===t)+'">'+I.doc+t+'</button>'});
@@ -714,6 +715,7 @@ function pvGo(n){
   var p=parseInt(n,10);if(!(p>0))p=1;
   if(pv.pages&&p>pv.pages)p=pv.pages;
   pv.page=p;
+  if(pv.it)contSet(pv.it,p);
   var i=document.getElementById('pvpg');if(i)i.value=p;
   pvDraw();
 }
@@ -749,6 +751,7 @@ function pvOpen(it,pg){
   if(!pvCan(it))return;
   pvClose(true);
   pv.open=true;pv.it=it;pv.url=bookUrl(it);pv.page=Math.max(1,parseInt(pg,10)||1);pv.zoom=1;pv.doc=null;pv.pages=0;
+  contSet(it,pv.page);
   var d=document.createElement('div');
   d.id='pv';d.setAttribute('role','dialog');d.setAttribute('aria-label','File viewer');
   d.style.cssText='position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column';
@@ -789,6 +792,36 @@ function pvOpen(it,pg){
   var pi=document.getElementById('pvpg');
   if(pi)pi.addEventListener('change',function(){pvGo(pi.value)});
   pvStart();
+}
+/* ---------- continue where you left off ---------- */
+function contGet(mod){return (ex&&ex.cont&&ex.cont[mod])||null}
+function contSet(it,page){
+  if(!exReady||!it||!it.mod)return;
+  if(!ex.cont)ex.cont={};
+  var cur=ex.cont[it.mod];
+  ex.cont[it.mod]={id:it.id,tab:it.tab||'',subj:it.subj||'',page:(page>0?page:null),at:Date.now()};
+  saveEx();
+}
+function contNewest(mod){
+  var n=0;(items||[]).forEach(function(x){if(x.mod===mod&&(x.at||0)>n)n=x.at||0});
+  return n;
+}
+function contItem(mod){
+  var c=contGet(mod);
+  if(!c||!c.id)return null;
+  var it=(items||[]).filter(function(x){return x.id===c.id})[0];
+  if(!it)return null;
+  return {c:c,it:it};
+}
+function contCard(){
+  if(!exReady||!state.mod)return '';
+  var o=contItem(state.mod);
+  if(!o)return '';
+  var newestIt=null,na=-1;(items||[]).forEach(function(x){if(x.mod===state.mod&&(x.at||0)>na){na=x.at||0;newestIt=x}});
+  if(newestIt&&newestIt.id===o.it.id)return '';
+  var it=o.it,pg=o.c.page||1;
+  var what=it.tab==='Book'&&isPdf(it)?('page '+pg):(isPdf(it)&&it.kind==='media'?('page '+pg):(it.tab||''));
+  return '<div class="panel" style="margin-top:12px;border:1px solid var(--accent)"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><div style="min-width:0"><div class="by">Continue where you left off</div><b dir="auto" style="display:block;margin-top:2px">'+esc(it.title||'')+'</b><div class="by" style="margin-top:2px">'+esc(what)+' &middot; '+esc(fmtAt(o.c.at))+'</div></div><button class="add sm" data-a="cont" data-id="'+esc(it.id)+'" style="flex:none">Continue</button></div></div>';
 }
 /* ---------- exam countdown ---------- */
 var exams=[],examsReady=false;
@@ -1387,7 +1420,7 @@ document.addEventListener('click',function(e){
   else if(a==='tab'){state.tab=id;state.sec='';render()}
   else if(a==='subj'){state.subj=state.subj===id?null:id;render()}
   else if(a==='sec'){state.sec=id;render()}
-  else if(a==='toggle'){openIt[id]=!openIt[id];if(openIt[id]){tmStart(id);var ti=items.filter(function(x){return x.id===id})[0];if(ti)logAct('Opened '+(ti.kind==='quiz'?'quiz':ti.kind==='cards'?'flashcards':'item')+': '+ti.title)}else delete tm[id];render()}
+  else if(a==='toggle'){openIt[id]=!openIt[id];if(openIt[id]){var ct0=items.filter(function(x){return x.id===id})[0];if(ct0)contSet(ct0,null);tmStart(id);var ti=items.filter(function(x){return x.id===id})[0];if(ti)logAct('Opened '+(ti.kind==='quiz'?'quiz':ti.kind==='cards'?'flashcards':'item')+': '+ti.title)}else delete tm[id];render()}
   else if(a==='stuact'){openAct[id]=!openAct[id];render()}
   else if(a==='again'||a==='good'){
     var ci=items.filter(function(x){return x.id===id})[0];if(!ci||!ci.cards)return;
@@ -1430,8 +1463,8 @@ document.addEventListener('click',function(e){
     db.doc('announcements/'+id).delete().then(function(){render()}).catch(function(){alert('Could not delete. Check that the Firestore rules are published.')});
   }
   else if(a==='book'){openBook[id]=!openBook[id];if(openBook[id]&&!bkPage[id])bkPage[id]=1;render()}
-  else if(a==='bgo'){var bp0=parseInt(bkPage[id],10);if(!(bp0>0))bp0=1;bkPage[id]=Math.max(1,bp0+(+b.dataset.o||0));render()}
-  else if(a==='bjump'){var jn=document.getElementById('bpg-'+id),jv=jn?parseInt(jn.value,10):1;bkPage[id]=(jv>0?jv:1);render()}
+  else if(a==='bgo'){var bp0=parseInt(bkPage[id],10);if(!(bp0>0))bp0=1;bkPage[id]=Math.max(1,bp0+(+b.dataset.o||0));var bi0=items.filter(function(x){return x.id===id})[0];if(bi0)contSet(bi0,bkPage[id]);render()}
+  else if(a==='bjump'){var jn=document.getElementById('bpg-'+id),jv=jn?parseInt(jn.value,10):1;bkPage[id]=(jv>0?jv:1);var bi1=items.filter(function(x){return x.id===id})[0];if(bi1)contSet(bi1,bkPage[id]);render()}
   else if(a==='bedit'){bkPage[id]=Math.max(1,parseInt(b.dataset.p,10)||1);render()}
   else if(a==='bsave'){var bi=items.filter(function(x){return x.id===id})[0];if(bi)bookSave(bi)}
   else if(a==='bdelp'){var bd=items.filter(function(x){return x.id===id})[0];if(bd)bookDelPage(bd,b.dataset.p)}
@@ -1443,6 +1476,14 @@ document.addEventListener('click',function(e){
   else if(a==='gdel'){if(confirm('Delete this term?'))delTerm(id)}
   else if(a==='gimport')importGloss()
   else if(a==='exseed')seedExams()
+  else if(a==='cont'){
+    var ci0=items.filter(function(x){return x.id===id})[0],cc0=contGet(state.mod);
+    if(ci0){
+      state.tab=ci0.tab||state.tab;state.subj=ci0.subj||null;
+      if(isPdf(ci0)){render();pvOpen(ci0,(cc0&&cc0.page)||1)}
+      else{openIt[ci0.id]=true;render()}
+    }
+  }
   else if(a==='exdel')delExam(id)
   else if(a==='pdl'){var wi=items.filter(function(x){return x.id===id})[0]||{id:id,url:b.dataset.u||'',fileType:'application/pdf'};wmSave(wi,b.dataset.u||bookUrl(wi))}
   else if(a==='pvote'){
