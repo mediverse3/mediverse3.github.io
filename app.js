@@ -142,6 +142,8 @@ function initAct(){
     saveAct();
   }).catch(function(){});
 }
+window.addEventListener('offline',function(){offBanner();render()});
+window.addEventListener('online',function(){render()});
 window.addEventListener('pagehide',function(){if(actT){clearTimeout(actT);actT=null;saveAct()}});
 function fmtAt(ts){try{return new Date(ts).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}catch(e){return ''}}
 function myProgressHtml(){
@@ -283,7 +285,7 @@ function mediaHtml(it){
     if(/^image\//.test(t))h+='<a href="'+esc(u)+'" target="_blank" rel="noopener"><img class="thumb" loading="lazy" src="'+esc(u)+'" alt="'+esc(it.title)+'"></a>';
     else if(/^video\//.test(t))h+='<video class="vid" controls preload="metadata" playsinline src="'+esc(u)+'"></video>';
     else h+='<a class="file" href="'+esc(u)+'" target="_blank" rel="noopener">Open '+esc(it.fileName||'file')+(it.size?' ('+fmt(it.size)+')':'')+'</a>';
-    h+='<div class="row">'+dlBtn(it,u)+'</div>';
+    h+='<div class="row">'+dlBtn(it,u)+ofBtn(u)+'</div>';
   }
   if(/^https:\/\//.test(it.link||'')){
     var y=ytId(it.link);
@@ -371,6 +373,72 @@ function moduleHtml(){
   if(!loaded)h+='<div class="empty"><span>Loading shared material…</span></div>';
   else if(!list.length)h+='<div class="empty"><b>Nothing here yet</b><span>New quizzes, cards and notes will appear here.</span></div>';
   list.forEach(function(it){h+=itemHtml(it)});
+  return h+'</div>';
+}
+/* ---------- offline ---------- */
+var OFC='mediverse-files';
+var ofKeys={},ofBytes=0,ofBusy='';
+function lsGet(k){try{var s=localStorage.getItem('mv_'+k);return s?JSON.parse(s):null}catch(e){return null}}
+function lsSet(k,v){try{localStorage.setItem('mv_'+k,JSON.stringify(v))}catch(e){}}
+function canCache(){return typeof caches!=='undefined'&&!!caches}
+function offNow(){return navigator.onLine===false}
+function offBanner(){
+  var b=document.getElementById('offl');
+  if(!b)return;
+  var w=document.querySelector('.wrap');
+  if(offNow()){
+    b.textContent='You are offline. Showing the last saved copy, and files you saved offline still open.';
+    b.hidden=false;
+    if(w)w.style.paddingBottom='104px';
+  }else if(w&&w.style.paddingBottom)w.style.paddingBottom='';
+}
+function ofRefresh(){
+  if(!canCache())return;
+  caches.open(OFC).then(function(c){return c.keys()}).then(function(ks){
+    ofKeys={};ks.forEach(function(r){ofKeys[r.url]=1});softRender();
+  }).catch(function(){});
+  if(navigator.storage&&navigator.storage.estimate)navigator.storage.estimate().then(function(e){ofBytes=(e&&e.usage)||0;softRender()}).catch(function(){});
+}
+function ofSave(u){
+  if(!canCache()){alert('This browser cannot keep files offline. Use Download instead.');return}
+  if(!u||ofBusy)return;
+  ofBusy=u;render();
+  fetch(u,{mode:'cors'}).then(function(res){
+    if(!res||!res.ok)throw new Error('The file could not be downloaded'+(res?' ('+res.status+')':'')+'. Use Download instead.');
+    var len=+(res.headers.get('Content-Length')||0);
+    var est=(navigator.storage&&navigator.storage.estimate)?navigator.storage.estimate():Promise.resolve(null);
+    return est.catch(function(){return null}).then(function(e){
+      var free=e&&e.quota?(e.quota-(e.usage||0)):0;
+      if(len>200*1048576)throw new Error('This file is '+fmt(len)+'. That is too big to keep on the phone, use Download instead.');
+      if(free&&len&&len>free*0.85)throw new Error('Only about '+fmt(free)+' is free for the site on this device. Use Download instead.');
+      return caches.open(OFC).then(function(c){return c.put(new Request(u),res)});
+    });
+  }).then(function(){
+    ofBusy='';ofRefresh();render();
+  }).catch(function(err){
+    ofBusy='';render();
+    alert((err&&err.message)||'Could not save this file offline. Use Download instead.');
+  });
+}
+function ofDel(u){
+  if(!canCache())return;
+  caches.open(OFC).then(function(c){return c.delete(new Request(u))}).then(function(){ofRefresh();render()}).catch(function(){});
+}
+function ofClear(){
+  if(!canCache())return;
+  caches.delete(OFC).then(function(){ofRefresh();render()}).catch(function(){});
+}
+function ofBtn(u){
+  if(!u||!canCache())return '';
+  if(ofKeys[u])return '<button class="ghost" data-a="ofdel" data-u="'+esc(u)+'">Remove offline copy</button>';
+  if(ofBusy===u)return '<button class="ghost" disabled style="opacity:.6">Saving&hellip;</button>';
+  return '<button class="ghost" data-a="ofsave" data-u="'+esc(u)+'">Save offline</button>';
+}
+function offlinePanel(){
+  var n=Object.keys(ofKeys).length;
+  var h='<div class="panel"><h2 style="margin-top:0">Offline</h2><div class="by">'+(n?(n===1?'1 file':n+' files')+' saved on this device':'No files saved on this device yet')+(ofBytes?' &middot; about '+fmt(ofBytes)+' used by the site':'')+(offNow()?' &middot; you are offline now':'')+'</div>';
+  h+='<div class="hint" style="margin-top:8px">The site opens without internet once you have visited it. Press "Save offline" on any file (the book, the portfolio) to keep a copy on this device, and remove it from here.</div>';
+  if(n)h+='<div class="row"><button class="ghost" data-a="ofclear">Remove all saved files</button></div>';
   return h+'</div>';
 }
 /* ---------- notes (typed and handwritten) ---------- */
@@ -582,7 +650,7 @@ function bookHtml(it){
   var h='<div class="card"><div class="qhead"><div style="min-width:0"><h3 dir="auto">'+esc(it.title)+'</h3>'+metaLine(it)+(keys.length?'<br><span class="by">'+keys.length+' page note'+(keys.length===1?'':'s')+'</span>':'')+'</div><div style="display:flex;gap:4px"><button class="add sm" data-a="book" data-id="'+esc(it.id)+'">'+(open?'Close':'Open book')+'</button>'+delBtn(it.id,'item')+'</div></div>';
   if(!u)return h+'<p class="by" style="margin:8px 0 0">No file link on this item. Add it again as a PDF file or a direct https:// link that ends in .pdf.</p></div>';
   if(!open)return h+(it.text?'<p dir="auto" style="white-space:pre-wrap;margin:8px 0 0">'+esc(it.text)+'</p>':'')+'</div>';
-  h+='<div class="row" style="align-items:center;margin-top:10px"><button class="ghost" data-a="bgo" data-id="'+esc(it.id)+'" data-o="-1" aria-label="Previous page">&lsaquo;</button><input id="bpg-'+esc(it.id)+'" type="number" min="1" max="5000" inputmode="numeric" value="'+p+'" aria-label="Page number" style="width:84px;flex:none;text-align:center"><button class="ghost" data-a="bgo" data-id="'+esc(it.id)+'" data-o="1" aria-label="Next page">&rsaquo;</button><button class="ghost" data-a="bjump" data-id="'+esc(it.id)+'">Go to page</button><a class="ghost" href="'+esc(u)+'" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">Open in a new tab</a>'+dlBtn(it,u)+'</div>';
+  h+='<div class="row" style="align-items:center;margin-top:10px"><button class="ghost" data-a="bgo" data-id="'+esc(it.id)+'" data-o="-1" aria-label="Previous page">&lsaquo;</button><input id="bpg-'+esc(it.id)+'" type="number" min="1" max="5000" inputmode="numeric" value="'+p+'" aria-label="Page number" style="width:84px;flex:none;text-align:center"><button class="ghost" data-a="bgo" data-id="'+esc(it.id)+'" data-o="1" aria-label="Next page">&rsaquo;</button><button class="ghost" data-a="bjump" data-id="'+esc(it.id)+'">Go to page</button><a class="ghost" href="'+esc(u)+'" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">Open in a new tab</a>'+dlBtn(it,u)+ofBtn(u)+'</div>';
   if(keys.length)h+='<div class="pills" style="margin-top:8px">'+keys.map(function(k){return '<button class="pill sub-pill" data-a="bedit" data-id="'+esc(it.id)+'" data-p="'+esc(k)+'" aria-pressed="'+(String(p)===k)+'">p. '+esc(k)+'</button>'}).join('')+'</div>';
   h+='<iframe style="width:100%;height:65vh;min-height:300px;border:1px solid var(--line);border-radius:10px;margin-top:10px;background:var(--chip)" src="'+esc(bookSrc(it,p))+'" title="'+esc(it.title)+'" loading="lazy"></iframe>';
   h+='<div class="hint" style="margin-top:8px">If the book does not show here, tap "Open in a new tab". You can still write notes below.</div>';
@@ -730,7 +798,7 @@ function render(){
     h='<h1>Mediverse</h1><p class="sub">Open a module to practise with the batch\'s quizzes and cards.</p><input id="hs" class="hsearch" type="search" placeholder="Search all questions, cards and notes" dir="auto" value="'+esc(sq)+'"><div id="sres">'+searchHtml(sq)+'</div><h2>Modules</h2><div class="grid">';
     MODULES.forEach(function(m){var n=count(m);
       h+='<button class="mod" data-a="open" data-id="'+m+'"><div class="t">'+m+I.doc+'</div><div class="n">'+(!loaded?(failed?'Not connected':'Loading…'):(n?n+(n===1?' item':' items'):'No items yet'))+'</div></button>'});
-    h+='</div>'+(loaded&&scoresReady?myProgressHtml():'')+(!isAdmin&&exReady?'<button class="dm" data-a="open" data-id="mist" style="margin-right:8px"><svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9L2.5 17.5A2 2 0 004.2 20.5h15.6a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/></svg><div><b>Mistakes notebook'+(misCount()?' <span class="bdg">'+misCount()+'</span>':'')+'</b><span>Review wrong answers</span></div></button>':'')+'<button class="dm" data-a="open" data-id="dm">'+'<svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"/></svg>'+'<div><b>Direct Messages'+(unreadList().length?' <span class="bdg">'+unreadList().length+' new</span>':'')+'</b><span>Message the team</span></div></button>'+'<button class="dm" data-a="open" data-id="polls" style="margin-right:8px">'+'<svg viewBox="0 0 24 24"><path d="M6 20V11M12 20V4M18 20v-7"/></svg>'+'<div><b>Polls'+(pollsToVote()?' <span class="bdg">'+pollsToVote()+' new</span>':'')+'</b><span>Vote on the batch\'s polls</span></div></button>'+'<button class="dm" data-a="open" data-id="ann">'+'<svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 10-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M13.7 21a2 2 0 01-3.4 0"/></svg>'+'<div><b>Announcements'+(unreadAnn()?' <span class="bdg">'+unreadAnn()+' new</span>':'')+'</b><span>News from the team</span></div></button>';
+    h+='</div>'+(loaded&&scoresReady?myProgressHtml():'')+(!isAdmin&&exReady?'<button class="dm" data-a="open" data-id="mist" style="margin-right:8px"><svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9L2.5 17.5A2 2 0 004.2 20.5h15.6a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/></svg><div><b>Mistakes notebook'+(misCount()?' <span class="bdg">'+misCount()+'</span>':'')+'</b><span>Review wrong answers</span></div></button>':'')+'<button class="dm" data-a="open" data-id="dm">'+'<svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"/></svg>'+'<div><b>Direct Messages'+(unreadList().length?' <span class="bdg">'+unreadList().length+' new</span>':'')+'</b><span>Message the team</span></div></button>'+'<button class="dm" data-a="open" data-id="polls" style="margin-right:8px">'+'<svg viewBox="0 0 24 24"><path d="M6 20V11M12 20V4M18 20v-7"/></svg>'+'<div><b>Polls'+(pollsToVote()?' <span class="bdg">'+pollsToVote()+' new</span>':'')+'</b><span>Vote on the batch\'s polls</span></div></button>'+'<button class="dm" data-a="open" data-id="ann">'+'<svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 10-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M13.7 21a2 2 0 01-3.4 0"/></svg>'+'<div><b>Announcements'+(unreadAnn()?' <span class="bdg">'+unreadAnn()+' new</span>':'')+'</b><span>News from the team</span></div></button>'+offlinePanel();
   }else if(state.mod==='owner'&&isAdmin)h=ownerHtml();
   else if(state.mod==='dm')h=dmHtml();
   else if(state.mod==='mist')h=mistHtml();
@@ -740,13 +808,14 @@ function render(){
   else h=moduleHtml();
   v.innerHTML=h;
   if(state.mod==='notes'&&nd&&nd.kind==='draw')ndPaint();
+  offBanner();
 }
 function softRender(){var a=document.activeElement;if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&document.getElementById('view').contains(a))return;render()}
 function go(m){if(nd)ndFlush();logAct('Opened '+(m==='dm'?'Direct Messages':m==='owner'?'Owner page':m==='mist'?'Mistakes notebook':m==='polls'?'Polls':m==='ann'?'Announcements':m==='notes'?'Notes':m));state.mod=m;state.tab=null;state.subj=null;state.sec='';if(m==='dm'&&!isAdmin&&me)watchThread(me);render();window.scrollTo(0,0)}
 
 /* ---------- events ---------- */
 document.addEventListener('click',function(e){
-  var b=e.target.closest('[data-a],[data-m],#theme,#who,#gsign,#signout');if(!b)return;
+  var b=e.target.closest('[data-a],[data-m],#theme,#who,#gsign,#ysign,#signout');if(!b)return;
   if(b.dataset.m){go(b.dataset.m);return}
   if(b.id==='gsign'||b.id==='ysign'){
     var sm=document.getElementById('smsg'),su=document.getElementById('su'),pn=su?su.value.trim():'';
@@ -776,6 +845,9 @@ document.addEventListener('click',function(e){
     state.mod=gi.mod;state.tab=gi.tab;state.subj=gi.subj||null;state.sec=gi.sec||'';openIt[id]=true;if(gi.kind==='quiz')tmStart(id);
     logAct('Opened '+(gi.kind==='quiz'?'quiz':'item')+': '+gi.title);sq='';render();window.scrollTo(0,0);
   }
+  else if(a==='ofsave')ofSave(b.dataset.u)
+  else if(a==='ofdel')ofDel(b.dataset.u)
+  else if(a==='ofclear'){if(confirm('Remove all files saved on this device? The site itself stays available offline.'))ofClear()}
   else if(a==='nnew')ndNew()
   else if(a==='nopen')ndOpen(id)
   else if(a==='nclose'){ndFlush();nd=null;render()}
@@ -1057,22 +1129,28 @@ FB.start(async function(info){
   try{
     me=info.uid;authName=info.name||'';authEmail=info.email||'';loadSeen();isAdmin=info.admin;db=FB.db;assets=FB.storage;storageOn=!!assets;
     authState='in';
+    var cIt=lsGet('items');if(cIt&&cIt.length){items=cIt;loaded=true}
+    var cSe=lsGet('sections');if(cSe)sections=cSe;
+    var cLe=lsGet('lectures');if(cLe)lectures=cLe;
+    var cAn=lsGet('anns');if(cAn&&cAn.length){anns=cAn;annsReady=true}
+    var cP=lsGet('polls');if(cP&&cP.length){polls=cP;pollsReady=true}
+    ofRefresh();
     if(!isAdmin){try{var bs=await db.doc('blocked/'+(authEmail||'').toLowerCase()).get();if(bs.exists){blockedMe=true;render();return}}catch(e){}}
-    try{var ps=await db.doc('profiles/'+me).get();if(ps.exists){profAt=ps.data().at||0;}if(ps.exists&&ps.data().u)username=ps.data().u;else{gate=true;var pu='';try{pu=localStorage.getItem('mv_pend_un')||''}catch(e){}if(/^[\p{L}\p{N}_.]{3,20}$/u.test(pu)){try{await db.doc('profiles/'+me).set({u:pu,email:(authEmail||'').toLowerCase(),n:authName||'',at:profAt||Date.now(),seen:Date.now()});username=pu;gate=false;profAt=profAt||Date.now();try{localStorage.removeItem('mv_pend_un')}catch(e){}}catch(e){}}}}catch(e){}
+    try{var ps=await db.doc('profiles/'+me).get();if(ps.exists){profAt=ps.data().at||0;}if(ps.exists&&ps.data().u){username=ps.data().u;lsSet('un',username)}else{gate=true;var pu='';try{pu=localStorage.getItem('mv_pend_un')||''}catch(e){}if(/^[\p{L}\p{N}_.]{3,20}$/u.test(pu)){try{await db.doc('profiles/'+me).set({u:pu,email:(authEmail||'').toLowerCase(),n:authName||'',at:profAt||Date.now(),seen:Date.now()});username=pu;gate=false;profAt=profAt||Date.now();try{localStorage.removeItem('mv_pend_un')}catch(e){}}catch(e){}}}}catch(e){var cu=lsGet('un');if(cu)username=cu}
     render();
     var timer=setTimeout(function(){if(!loaded){failed=true;render()}},10000);
     db.collection('items').orderBy('at','desc').onSnapshot(function(snap){
       clearTimeout(timer);loaded=true;failed=false;
-      items=snap.docs.map(XM);softRender();syncProfile();
+      items=snap.docs.map(XM);lsSet('items',items);softRender();syncProfile();
     },function(){clearTimeout(timer);failed=true;render()});
-    db.collection('sections').orderBy('at','asc').onSnapshot(function(snap){sections=snap.docs.map(XM);softRender()},function(){});
-    db.collection('lectures').orderBy('at','asc').onSnapshot(function(snap){lectures=snap.docs.map(XM);softRender()},function(){});
+    db.collection('sections').orderBy('at','asc').onSnapshot(function(snap){sections=snap.docs.map(XM);lsSet('sections',sections);softRender()},function(){});
+    db.collection('lectures').orderBy('at','asc').onSnapshot(function(snap){lectures=snap.docs.map(XM);lsSet('lectures',lectures);softRender()},function(){});
     db.doc('data/users/'+me+'/scores').onSnapshot(function(s){if(s.exists){var d=s.data();for(var k in d)scores[k]=d[k]}scoresReady=true;softRender();syncProfile()},function(){scoresReady=true});
     db.collection('announcements').orderBy('at','desc').onSnapshot(function(snap){
-      anns=snap.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});annsReady=true;annsErr=false;softRender();
+      anns=snap.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});annsReady=true;annsErr=false;lsSet('anns',anns);softRender();
     },function(){annsReady=true;annsErr=true;render()});
     db.collection('polls').orderBy('at','desc').onSnapshot(function(snap){
-      polls=snap.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});pollsReady=true;pollsErr=false;softRender();
+      polls=snap.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});pollsReady=true;pollsErr=false;lsSet('polls',polls);softRender();
     },function(){pollsReady=true;pollsErr=true;render()});
     if(!isAdmin)db.doc('threads/'+me).onSnapshot(function(s){myThread=s.exists?Object.assign({},s.data(),{id:me}):null;softRender()},function(){});
     initAct();
