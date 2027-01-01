@@ -1,0 +1,23 @@
+خطوات تفعيل تسجيل الدخول بياهو
+
+أ) عند ياهو (developer.yahoo.com)
+1. سجلي بحساب Yahoo.
+2. Apps ← Create App.
+3. Application Name: Mediverse
+   Application Type: Web Application
+4. Callback Domain / Redirect URI:
+   https://synapse-e6b30.firebaseapp.com/__/auth/handler
+5. Permissions: OpenID Connect + Profiles (Social Directory) قراءة.
+6. Create App ← هتلاقي Client ID (Consumer Key) وClient Secret (Consumer Secret).
+
+ب) عند فايربيس (console.firebase.google.com)
+7. اختاري مشروع Synapse.
+8. Authentication ← Sign-in method ← Yahoo ← Enable.
+9. الزقي الـClient ID والـClient Secret ← Save.
+10. Authentication ← Settings ← Authorized domains: تأكدي إن mediverse3.github.io موجودة (Add domain لو مش موجودة).
+
+ج) التجربة
+11. افتحي الموقع ← Sign out ← Continue with Yahoo.
+12. لو ظهر error، ابعتي صورة الشاشة.
+
+ملاحظة: الـClient Secret ميتكتبش في الشات — بيتلزق في Firebase على طول.

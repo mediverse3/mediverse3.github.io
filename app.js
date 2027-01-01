@@ -815,7 +815,7 @@ function go(m){if(nd)ndFlush();logAct('Opened '+(m==='dm'?'Direct Messages':m===
 
 /* ---------- events ---------- */
 document.addEventListener('click',function(e){
-  var b=e.target.closest('[data-a],[data-m],#theme,#who,#gsign,#ysign,#signout');if(!b)return;
+  var b=e.target.closest('[data-a],[data-m],#theme,#who,#gsign,#signout');if(!b)return;
   if(b.dataset.m){go(b.dataset.m);return}
   if(b.id==='gsign'||b.id==='ysign'){
     var sm=document.getElementById('smsg'),su=document.getElementById('su'),pn=su?su.value.trim():'';

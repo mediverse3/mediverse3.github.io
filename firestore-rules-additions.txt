@@ -1,0 +1,91 @@
+/* ===== Firestore rules — Polls + Announcements =====
+   Paste this INSIDE your existing  match /databases/{database}/documents { ... }
+   section, then Firebase Console -> Firestore Database -> Rules -> Publish.
+   isAdmin() goes in once only (a duplicate function makes the rules fail).
+   Assumes admins are documents in the `admins` collection keyed by lowercase email.
+*/
+
+function isAdmin() {
+  return request.auth != null
+      && request.auth.token.email != null
+      && exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower()));
+}
+
+match /polls/{pollId} {
+
+  /* Any signed-in student can read the polls and their results. */
+  allow read: if request.auth != null;
+
+  /* Only an admin creates a poll: 2 to 6 options, no votes yet. */
+  allow create: if isAdmin()
+    && request.resource.data.keys().hasAll(['q','opts','multi','closesAt','by','at','votes'])
+    && request.resource.data.q is string
+    && request.resource.data.q.size() > 0
+    && request.resource.data.q.size() <= 300
+    && request.resource.data.opts is list
+    && request.resource.data.opts.size() >= 2
+    && request.resource.data.opts.size() <= 6
+    && request.resource.data.multi is bool
+    && request.resource.data.by == request.auth.uid
+    && request.resource.data.votes is map
+    && request.resource.data.votes.size() == 0;
+
+  /* Two allowed changes:
+     - an admin may change closesAt only (that is "close the poll");
+     - a student may change votes only, and inside votes only their own
+       entry, and only while the poll is still open. */
+  allow update: if request.auth != null && (
+       ( isAdmin()
+         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['closesAt']) )
+    || ( request.resource.data.diff(resource.data).affectedKeys().hasOnly(['votes'])
+         && request.resource.data.votes.diff(resource.data.votes).affectedKeys().hasOnly([request.auth.uid])
+         && request.resource.data.votes[request.auth.uid] is list
+         && request.resource.data.votes[request.auth.uid].size() > 0
+         && ( resource.data.multi == true
+              || request.resource.data.votes[request.auth.uid].size() == 1 )
+         && ( resource.data.closesAt == null
+              || resource.data.closesAt > request.time.toMillis() ) )
+  );
+
+  allow delete: if isAdmin();
+}
+
+match /announcements block inside your existing file's
+     match /databases/{database}/documents {  ...  }
+   then Firebase Console -> Firestore Database -> Rules -> Publish.
+
+   It uses the isAdmin() function from the polls rules file. If you have not
+   added that function yet, it is at the bottom of this file: add it once only,
+   a duplicate copy makes the rules fail to publish.
+*/
+
+match /announcements/{annId} {
+
+  /* Any signed-in student can read the announcements. */
+  allow read: if request.auth != null;
+
+  /* Only an admin posts: title and body are required and length-capped. */
+  allow create: if isAdmin()
+    && request.resource.data.keys().hasAll(['title','body','link','pinned','at','by'])
+    && request.resource.data.title is string
+    && request.resource.data.title.size() > 0
+    && request.resource.data.title.size() <= 140
+    && request.resource.data.body is string
+    && request.resource.data.body.size() > 0
+    && request.resource.data.body.size() <= 5000
+    && request.resource.data.pinned is bool
+    && request.resource.data.by == request.auth.uid;
+
+  allow update, delete: if isAdmin();
+}
+
+
+/* ---- add this only if your rules file does not already have it ----
+
+function isAdmin() {
+  return request.auth != null
+      && request.auth.token.email != null
+      && exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower()));
+}
+
+*/
