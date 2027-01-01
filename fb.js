@@ -5,7 +5,7 @@ const cldOn = !!(CLD.cloudName && CLD.uploadPreset && !/PASTE/.test(CLD.cloudNam
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getAuth, onAuthStateChanged, GoogleAuthProvider, OAuthProvider, signInWithPopup, signInWithRedirect, signOut }
   from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import { getFirestore, collection, doc, addDoc, setDoc, getDoc, deleteDoc, onSnapshot, query, orderBy as fsOrderBy, writeBatch, increment }
+import { getFirestore, collection, doc, addDoc, setDoc, getDoc, deleteDoc, onSnapshot, query, orderBy as fsOrderBy }
   from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const app = initializeApp(firebaseConfig);
@@ -68,15 +68,11 @@ async function loadStorage() {
 
 export const FB = {
   db,
-  vote: async (pid, uid, idx) => {
-    const b = writeBatch(fs);
-    b.set(doc(fs, 'pollvotes', pid + '_' + uid), { p: pid, u: uid, o: idx, at: Date.now() });
-    b.set(doc(fs, 'pollcounts', pid), { ['c' + idx]: increment(1) }, { merge: true });
-    await b.commit();
-  },
   get storage() { return storageApi; },
   signInYahoo: async () => {
     const p = new OAuthProvider('yahoo.com');
+    p.addScope('profile');
+    p.addScope('email');
     try { await signInWithPopup(auth, p); }
     catch (e) {
       if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment')) await signInWithRedirect(auth, p);
