@@ -4,7 +4,7 @@
    student saved with "Save offline" (cache name: mediverse-files).
    Everything else goes to the network as usual. */
 
-var SHELL = 'mv-shell-v6';
+var SHELL = 'mv-shell-v7';
 var FILES = 'mediverse-files';
 var SHELL_FILES = [
   './', 'index.html', 'app.js', 'fb.js', 'firebase-config.js',
@@ -110,4 +110,12 @@ self.addEventListener('fetch', function (e) {
   if (/googleapis\.com$|firebaseio\.com$|cloudfunctions\.net$/.test(url.hostname)) return;
 
   e.respondWith(fileFirst(req));
+});
+
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+    for (var i = 0; i < list.length; i++) { if ('focus' in list[i]) return list[i].focus(); }
+    if (self.clients.openWindow) return self.clients.openWindow('./');
+  }));
 });

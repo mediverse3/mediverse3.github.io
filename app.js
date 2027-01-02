@@ -96,6 +96,26 @@ function markSeen(){
   else if(myThread&&(myThread.lastAt||0)>(seenMap[me]||0)){seenMap[me]=myThread.lastAt;ch=true}
   if(ch)saveSeen();
 }
+var actx=null;
+function unlockAudio(){try{if(!actx)actx=new (window.AudioContext||window.webkitAudioContext)();if(actx.state==='suspended')actx.resume()}catch(e){}}
+['click','touchstart','keydown'].forEach(function(ev){document.addEventListener(ev,unlockAudio,{passive:true})});
+function beep(){
+  try{
+    if(!actx||actx.state!=='running')return;
+    var o=actx.createOscillator(),g=actx.createGain(),t=actx.currentTime;
+    o.type='sine';o.frequency.setValueAtTime(880,t);o.frequency.setValueAtTime(1175,t+.18);
+    g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.3,t+.03);g.gain.exponentialRampToValueAtTime(.0001,t+.5);
+    o.connect(g);g.connect(actx.destination);o.start(t);o.stop(t+.55);
+  }catch(e){}
+  try{if(navigator.vibrate)navigator.vibrate([200,100,200])}catch(e){}
+}
+function pushNote(title,body){
+  if(!('Notification' in window)||Notification.permission!=='granted')return;
+  var opt={body:body,icon:'icon-192.png',badge:'icon-192.png',vibrate:[200,100,200],tag:'mv-dm',renotify:true};
+  if('serviceWorker' in navigator&&navigator.serviceWorker.ready){
+    navigator.serviceWorker.ready.then(function(r){return r.showNotification(title,opt)}).catch(function(){try{new Notification(title,opt)}catch(e){}});
+  }else{try{new Notification(title,opt)}catch(e){}}
+}
 function notifyNew(){
   var u=unreadList(),n=u.length;
   try{document.title=(n?'('+n+') ':'')+'Mediverse'}catch(e){}
@@ -103,7 +123,8 @@ function notifyNew(){
   u.forEach(function(t){
     if((t.lastAt||0)<=lastNotif)return;lastNotif=t.lastAt;
     if(state.mod==='dm'&&!document.hidden&&(!isAdmin||state.dmId===t.id))return;
-    try{if('Notification' in window&&Notification.permission==='granted')new Notification(isAdmin?'New message from @'+(t.u||'student'):'New reply from the team',{body:(t.last||'').slice(0,100),icon:'icon-192.png'})}catch(e){}
+    beep();
+    pushNote(isAdmin?'New message from @'+(t.u||'student'):'New reply from the team',(t.last||'').slice(0,100));
   });
 }
 function ago(ts){if(!ts)return '—';var m=Math.round((Date.now()-ts)/60000);if(m<2)return 'just now';if(m<60)return m+' min ago';var h=Math.round(m/60);if(h<24)return h+' h ago';var d=Math.round(h/24);return d+(d===1?' day ago':' days ago')}
