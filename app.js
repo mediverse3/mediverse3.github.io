@@ -96,26 +96,6 @@ function markSeen(){
   else if(myThread&&(myThread.lastAt||0)>(seenMap[me]||0)){seenMap[me]=myThread.lastAt;ch=true}
   if(ch)saveSeen();
 }
-var actx=null;
-function unlockAudio(){try{if(!actx)actx=new (window.AudioContext||window.webkitAudioContext)();if(actx.state==='suspended')actx.resume()}catch(e){}}
-['click','touchstart','keydown'].forEach(function(ev){document.addEventListener(ev,unlockAudio,{passive:true})});
-function beep(){
-  try{
-    if(!actx||actx.state!=='running')return;
-    var o=actx.createOscillator(),g=actx.createGain(),t=actx.currentTime;
-    o.type='sine';o.frequency.setValueAtTime(880,t);o.frequency.setValueAtTime(1175,t+.18);
-    g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.3,t+.03);g.gain.exponentialRampToValueAtTime(.0001,t+.5);
-    o.connect(g);g.connect(actx.destination);o.start(t);o.stop(t+.55);
-  }catch(e){}
-  try{if(navigator.vibrate)navigator.vibrate([200,100,200])}catch(e){}
-}
-function pushNote(title,body){
-  if(!('Notification' in window)||Notification.permission!=='granted')return;
-  var opt={body:body,icon:'icon-192.png',badge:'icon-192.png',vibrate:[200,100,200],tag:'mv-dm',renotify:true};
-  if('serviceWorker' in navigator&&navigator.serviceWorker.ready){
-    navigator.serviceWorker.ready.then(function(r){return r.showNotification(title,opt)}).catch(function(){try{new Notification(title,opt)}catch(e){}});
-  }else{try{new Notification(title,opt)}catch(e){}}
-}
 function notifyNew(){
   var u=unreadList(),n=u.length;
   try{document.title=(n?'('+n+') ':'')+'Mediverse'}catch(e){}
@@ -123,8 +103,7 @@ function notifyNew(){
   u.forEach(function(t){
     if((t.lastAt||0)<=lastNotif)return;lastNotif=t.lastAt;
     if(state.mod==='dm'&&!document.hidden&&(!isAdmin||state.dmId===t.id))return;
-    beep();
-    pushNote(isAdmin?'New message from @'+(t.u||'student'):'New reply from the team',(t.last||'').slice(0,100));
+    try{if('Notification' in window&&Notification.permission==='granted')new Notification(isAdmin?'New message from @'+(t.u||'student'):'New reply from the team',{body:(t.last||'').slice(0,100),icon:'icon-192.png'})}catch(e){}
   });
 }
 function ago(ts){if(!ts)return '—';var m=Math.round((Date.now()-ts)/60000);if(m<2)return 'just now';if(m<60)return m+' min ago';var h=Math.round(m/60);if(h<24)return h+' h ago';var d=Math.round(h/24);return d+(d===1?' day ago':' days ago')}
@@ -319,7 +298,7 @@ function itemHtml(it){var h=it.kind==='quiz'?quizHtml(it):it.kind==='cards'?card
 
 function ownerHtml(){
   var o=state.o,secs=secsFor(o.mod,o.tab);
-  var h='<h1>Owner</h1><p class="sub">Add interactive content to any module, study tab and inner tab.</p>'+studentsHtml();
+  var h='<h1>Owner</h1><p class="sub">Add interactive content to any module, study tab and inner tab.</p>'+studentsHtml()+cldPanel();
   h+='<div class="panel"><h2 style="margin-top:0">Add content</h2><form id="of"><div class="row3">'+
    '<select id="o-mod" aria-label="Module">'+opts(MODULES,o.mod)+'</select>'+
    '<select id="o-tab" aria-label="Study tab">'+opts(STUDY,o.tab)+'</select>'+
@@ -329,7 +308,7 @@ function ownerHtml(){
    '<select id="o-kind" aria-label="Content type">'+Object.keys(KINDS).map(function(k){return'<option value="'+k+'"'+(o.kind===k?' selected':'')+'>'+KINDS[k]+'</option>'}).join('')+'</select></div>'+
    '<input id="ti" placeholder="Title" required dir="auto" maxlength="140" value="'+esc(o.title)+'">'+
    '<div class="hint">'+esc(FORMAT[o.kind])+'</div>'+(o.kind==='quiz'?'<input id="o-min" type="number" min="0" max="300" inputmode="numeric" placeholder="Time limit in minutes (optional)" value="'+esc(o.minutes)+'">':'')+
-   (o.kind==='media'?(storageOn?'<input id="o-file" type="file" accept="image/*,video/mp4,video/webm,application/pdf,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.zip" aria-label="File">':'')+'<input id="o-link" type="url" placeholder="https:// link (YouTube, Drive…)" dir="ltr" value="'+esc(o.link)+'">':'')+'<textarea id="tx" style="min-height:'+(o.kind==='media'?'70':'160')+'px" dir="auto"'+(o.kind==='media'?' placeholder="Caption (optional)"':' required')+'>'+esc(o.text)+'</textarea>'+
+   (o.kind==='media'?((storageOn||cldOn())?'<input id="o-file" type="file" accept="image/*,application/pdf,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.zip" aria-label="File">':'')+'<input id="o-link" type="url" placeholder="https:// link (YouTube, Drive…)" dir="ltr" value="'+esc(o.link)+'">':'')+'<textarea id="tx" style="min-height:'+(o.kind==='media'?'70':'160')+'px" dir="auto"'+(o.kind==='media'?' placeholder="Caption (optional)"':' required')+'>'+esc(o.text)+'</textarea>'+
    '<div class="by" id="pv">'+esc(previewText())+'</div>'+
    '<button class="add" id="addb" type="submit">Add for the batch</button><div class="by" id="msg" role="status"></div></form></div>';
   var all=items.slice(0,40);
@@ -591,6 +570,53 @@ function dlBtn(it,u){
   if(isPdf(it)&&!isAdmin)return '<button class="ghost" data-a="pdl" data-id="'+esc(it.id)+'" data-u="'+esc(u)+'">Download</button>';
   var same=sameOrigin(u),href=same?absUrl(u):dlUrl(u),nm=dlName(it);
   return '<a class="ghost" href="'+esc(href)+'"'+(same?' download="'+esc(nm)+'"':' target="_blank" rel="noopener"')+' style="text-decoration:none;display:inline-flex;align-items:center">Download</a>';
+}
+/* ---------- direct uploads through Cloudinary ---------- */
+var cld={cloud:lsGet('cldc')||'',preset:lsGet('cldp')||''};
+function cldOn(){return !!(cld.cloud&&cld.preset)}
+function cldSave(){
+  var c=String((document.getElementById('cldc')||{}).value||'').trim();
+  var p=String((document.getElementById('cldp')||{}).value||'').trim();
+  c=c.replace(/^https?:\/\/api\.cloudinary\.com\/v1_1\//i,'').replace(/\/+$/,'');
+  cld.cloud=c;cld.preset=p;
+  lsSet('cldc',c);lsSet('cldp',p);
+  render();
+}
+function cldPanel(){
+  if(!isAdmin)return '';
+  var h='<div class="panel"><h2 style="margin-top:0">File uploads (Cloudinary)</h2><div class="by">Fill these two and the Add form gets a real file picker. They are saved on this device only, and neither of them is a secret.</div>';
+  h+='<input id="cldc" placeholder="Cloud name" dir="ltr" value="'+esc(cld.cloud)+'">';
+  h+='<input id="cldp" placeholder="Unsigned upload preset name" dir="ltr" value="'+esc(cld.preset)+'">';
+  h+='<div class="row"><button class="add sm" data-a="cldsave">Save</button>'+(cldOn()?'<span class="by" style="align-self:center">Uploads are on.</span>':'<span class="by" style="align-self:center">Empty means the Add form stays link-only.</span>')+'</div></div>';
+  return h;
+}
+function cldUpload(f){
+  return new Promise(function(res,rej){
+    var url='https://api.cloudinary.com/v1_1/'+encodeURIComponent(cld.cloud)+'/auto/upload';
+    var fd=new FormData();
+    fd.append('upload_preset',cld.preset);
+    fd.append('file',f);
+    var x=new XMLHttpRequest();
+    x.open('POST',url,true);
+    x.upload.onprogress=function(e){
+      if(e.lengthComputable)setMsg('Uploading '+Math.round(e.loaded/e.total*100)+'%…');
+    };
+    x.onload=function(){
+      var r=null;
+      try{r=JSON.parse(x.responseText)}catch(e){}
+      if(x.status>=200&&x.status<300&&r&&r.secure_url){
+        var isPdfFile=(r.format&&/^pdf$/i.test(r.format))||/\.pdf$/i.test(f.name||'');
+        res({url:r.secure_url,id:r.public_id||'',type:isPdfFile?'application/pdf':(f.type||''),bytes:r.bytes||f.size});
+      }else{
+        var m=(r&&r.error&&r.error.message)||('Upload failed ('+x.status+').');
+        if(/preset/i.test(m))m+='. Check the preset name and that the preset is unsigned.';
+        else if(/not allowed|denied|forbidden/i.test(m))m+='. The preset may block this file type.';
+        rej(new Error(m));
+      }
+    };
+    x.onerror=function(){rej(new Error('Could not reach Cloudinary. Check the connection and the cloud name.'))};
+    x.send(fd);
+  });
 }
 /* ---------- announcements ---------- */
 function annSeen(a){return !!(ex.ann&&a&&ex.ann[a.id])}
@@ -1551,10 +1577,10 @@ function gateHtml(){
    '<form id="ug"><input id="un" placeholder="username" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" dir="auto" required value="'+esc(username)+'"><div class="by">3 to 20 characters: letters, numbers, dot or underscore.</div><button class="add" type="submit">Enter</button><div class="by" role="status" id="gmsg">'+esc(gateMsg)+'</div></form>'+
    (gateMsg&&/view-only/.test(gateMsg)?'<button class="ghost" style="margin-top:10px" data-a="skipgate">Continue as viewer</button>':'')+'</div>';
 }
-function render(){document.body.classList.toggle('booting',authState==='loading');
+function render(){
     var sob=document.getElementById('signout');if(sob)sob.hidden=authState!=='in';
   var wb=document.getElementById('who');if(wb){wb.hidden=!username;wb.textContent=username?'@'+username:''}
-  if(authState==='loading'){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML='<div class="boot"><img src="icon-192.png" alt="" width="112" height="112"><b>Mediverse</b><div class="bar"><i></i></div></div>';return}
+  if(authState==='loading'){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML='<div class="empty" style="padding:60px 0"><span>Loading…</span></div>';return}
   if(blockedMe){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML='<div class="gate panel"><h1>Access removed</h1><p class="sub">The Mediverse team removed access for this account. If you think this is a mistake, contact the team.</p><button class="add" id="signout" style="width:100%">Sign out</button></div>';return}
   if(authState==='out'){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML=signinHtml();return}
   if(gate){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML=gateHtml();return}
@@ -1654,6 +1680,7 @@ document.addEventListener('click',function(e){
   else if(a==='gimport')importGloss()
   else if(a==='exseed')seedExams()
   else if(a==='done')toggleDone(id)
+  else if(a==='cldsave')cldSave()
   else if(a==='dview'){
     var df=driveFor(state.mod).filter(function(x){return x.id===id})[0];
     if(df){
@@ -1827,7 +1854,7 @@ function addContent(){
     var lk=(o.link||'').trim();
     if(!o.file&&!lk){setMsg('Choose a file or paste a link.');return}
     if(lk&&!/^https:\/\/\S+$/.test(lk)){setMsg('The link must start with https://');return}
-    if(o.file&&!assets){setMsg('File uploads are switched off for this site. Paste a link instead.');return}
+    if(o.file&&!assets&&!cldOn()){setMsg('File uploads are switched off for this site. Paste a link instead.');return}
     if(lk)doc.link=lk;
     doc.text=o.text.trim();
   }
@@ -1842,9 +1869,18 @@ function addContent(){
     if(o.kind!=='media'||!o.file)return null;
     setMsg('Preparing file…');
     return shrinkImage(o.file).then(function(f){
-      var lim=assets.maxBytes||32*1048576;if(f.size>lim)throw new Error('That file is '+fmt(f.size)+'. The limit here is '+fmt(lim)+'. For bigger files put them in the repo files folder and paste the link.');
-      setMsg('Uploading '+fmt(f.size)+(f.size<o.file.size?' (shrunk from '+fmt(o.file.size)+')':'')+'…');
-      return assets.upload(f).then(function(a){doc.assetId=a.id;doc.url=a.url;doc.fileName=f.name;doc.fileType=a.contentType||f.type||'';doc.size=f.size});
+      if(assets){
+        var lim=assets.maxBytes||32*1048576;
+        if(f.size>lim)throw new Error('That file is '+fmt(f.size)+'. The limit here is '+fmt(lim)+'. For bigger files put them in the repo files folder and paste the link.');
+        setMsg('Uploading '+fmt(f.size)+(f.size<o.file.size?' (shrunk from '+fmt(o.file.size)+')':'')+'…');
+        return assets.upload(f).then(function(a){doc.assetId=a.id;doc.url=a.url;doc.fileName=f.name;doc.fileType=a.contentType||f.type||'';doc.size=f.size});
+      }
+      var freeLim=10*1048576;
+      if(f.size>freeLim)throw new Error('That file is '+fmt(f.size)+'. The free Cloudinary plan allows up to 10 MB per file. Compress it or put it in the repo and paste the link.');
+      setMsg('Uploading '+fmt(f.size)+'…');
+      return cldUpload(f).then(function(a){
+        doc.url=a.url;doc.publicId=a.id;doc.fileName=f.name;doc.fileType=a.type||f.type||'';doc.size=a.bytes||f.size;
+      });
     });
   }).then(function(){return db.collection('items').add(doc)})
    .then(function(){o.title='';o.minutes='';o.text='';o.newSec='';o.file=null;o.link='';render();setMsg('Added to '+o.mod+' › '+doc.tab+'.')})
