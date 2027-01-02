@@ -4,7 +4,7 @@
    student saved with "Save offline" (cache name: mediverse-files).
    Everything else goes to the network as usual. */
 
-var SHELL = 'mv-shell-v7';
+var SHELL = 'mv-shell-v8';
 var FILES = 'mediverse-files';
 var SHELL_FILES = [
   './', 'index.html', 'app.js', 'fb.js', 'firebase-config.js',
@@ -112,10 +112,26 @@ self.addEventListener('fetch', function (e) {
   e.respondWith(fileFirst(req));
 });
 
+self.addEventListener('push', function (e) {
+  var j = {};
+  try { j = e.data ? e.data.json() : {}; } catch (x) { try { j = { data: { body: e.data.text() } }; } catch (y) {} }
+  var d = j.data || j.notification || {};
+  var title = d.title || 'Mediverse';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+    var visible = list.some(function (c) { return c.visibilityState === 'visible'; });
+    if (visible && d.kind === 'dm') return;
+    return self.registration.showNotification(title, {
+      body: d.body || '', icon: 'icon-192.png', badge: 'icon-192.png',
+      tag: d.tag || 'mv', renotify: true, vibrate: [200, 100, 200],
+      data: { link: d.link || '' }
+    });
+  }));
+});
+
 self.addEventListener('notificationclick', function (e) {
   e.notification.close();
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
     for (var i = 0; i < list.length; i++) { if ('focus' in list[i]) return list[i].focus(); }
-    if (self.clients.openWindow) return self.clients.openWindow('./');
+    if (self.clients.openWindow) return self.clients.openWindow('./' + ((e.notification.data && e.notification.data.link) || ''));
   }));
 });

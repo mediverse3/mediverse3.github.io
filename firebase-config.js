@@ -14,3 +14,11 @@ export const cloudinary = {
 };
 // true = رفع الصور والملفات والفيديو (محتاج تفعيل Cloud Storage). false = لينكات فقط.
 export const enableUploads = false;
+
+// إشعارات حتى والتطبيق مقفول (Firebase Cloud Messaging + Cloudflare Worker).
+// vapidKey: Firebase Console > Project settings > Cloud Messaging > Web Push certificates > Generate key pair
+// endpoint: رابط الـ Worker بعد النشر، مثال https://mediverse-push.YOURNAME.workers.dev
+export const push = {
+  vapidKey: "BO3YaU6DFmVzG42Cwuk0XNKaZs7UDDapsadZg92fgAErNi2SuX1RG6xJA8imLivC6jmgz7NuLhZYEzZ4XQfamnM",
+  endpoint: "https://mediverse-push.rahmaghanem58.workers.dev"
+};

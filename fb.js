@@ -11,6 +11,14 @@ import { getFirestore, collection, doc, addDoc, setDoc, getDoc, deleteDoc, onSna
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const fs = getFirestore(app);
+const PUSH = CFG.push || {};
+const pushOn = !!(PUSH.vapidKey && PUSH.endpoint && !/PASTE/.test(PUSH.vapidKey + PUSH.endpoint));
+let msgMod = null, msgInst = null;
+async function getMsg() {
+  if (!msgMod) msgMod = await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging.js');
+  if (!msgInst) msgInst = msgMod.getMessaging(app);
+  return msgMod;
+}
 
 const wrap = s => ({ id: s.id, exists: s.exists(), data: () => s.data() });
 function mkQuery(base, cons) {
@@ -87,7 +95,20 @@ export const FB = {
       else throw e;
     }
   },
-  signOut: () => signOut(auth),
+  pushOn,
+  pushEndpoint: () => String(PUSH.endpoint || '').replace(/\/+$/, ''),
+  pushToken: async () => {
+    if (!pushOn || !('serviceWorker' in navigator) || !('PushManager' in window)) return '';
+    const m = await getMsg();
+    if (!(await m.isSupported())) return '';
+    const reg = await navigator.serviceWorker.ready;
+    return (await m.getToken(msgInst, { vapidKey: PUSH.vapidKey, serviceWorkerRegistration: reg })) || '';
+  },
+  idToken: async () => (auth.currentUser ? auth.currentUser.getIdToken() : ''),
+  pushDelete: async () => {
+    try { if (!pushOn) return; const m = await getMsg(); await m.deleteToken(msgInst); } catch (e) {}
+  },
+  signOut: async () => { try { await Promise.race([FB.pushDelete(), new Promise(r => setTimeout(r, 2500))]); } catch (e) {} return signOut(auth); },
   start(cb) {
     onAuthStateChanged(auth, async u => {
       if (!u) { cb(null); return; }
