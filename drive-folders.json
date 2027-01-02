@@ -1,0 +1,13 @@
+{
+  "_comment": "Put the Google Drive folder ID for each module. An empty string means that module is off and nothing changes on the site. The folder must be shared as 'Anyone with the link' (Viewer).",
+  "modules": [
+    { "module": "HIC", "folderId": "", "label": "HIC folder" },
+    { "module": "GIT", "folderId": "", "label": "GIT folder" },
+    { "module": "CVS", "folderId": "", "label": "CVS folder" },
+    { "module": "IPC 3", "folderId": "", "label": "IPC 3 folder" },
+    { "module": "IPC 2", "folderId": "", "label": "IPC 2 folder" },
+    { "module": "RRS", "folderId": "", "label": "RRS folder" },
+    { "module": "SMU", "folderId": "", "label": "SMU folder" },
+    { "module": "HEM", "folderId": "", "label": "HEM folder" }
+  ]
+}

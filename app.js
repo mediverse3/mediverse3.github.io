@@ -361,7 +361,7 @@ function moduleHtml(){
     h+='<form id="lf" class="inline"><input id="ln" placeholder="New lecture name" maxlength="60" dir="auto" required><button class="add sm" type="submit">＋ Lecture</button></form>';
     if(state.subj)h+='<div class="row"><button class="ghost" data-a="dellec" data-id="'+esc(state.subj)+'">Delete this lecture tab</button></div>';
   }
-  if(!state.tab)return h+'<div class="panel"><div class="empty"><div class="ic">'+I.doc+'</div><b>Choose a study tab</b><span>Pick a tab above to open its quizzes, cards and notes.</span></div></div>';
+  if(!state.tab)return h+'<div class="panel"><div class="empty"><div class="ic">'+I.doc+'</div><b>Choose a study tab</b><span>Pick a tab above to open its quizzes, cards and notes.</span></div></div>'+drivePanel();
   if(state.tab==='Glossary')return h+glossaryHtml();
   var secs=secsFor(state.mod,state.tab);
   h+='<div class="panel"><h2 style="margin-top:0">'+esc(state.tab)+(state.subj?' · '+esc(state.subj):'')+'</h2>';
@@ -794,6 +794,55 @@ function pvOpen(it,pg){
   if(pi)pi.addEventListener('change',function(){pvGo(pi.value)});
   pvStart();
 }
+/* ---------- files from Google Drive ---------- */
+var drive={},driveReady=false;
+function driveFor(mod){return (drive&&drive[mod])||[]}
+function driveTag(){return '<span class="lvl" style="background:var(--accent-soft);color:var(--accent);font-size:11px;vertical-align:middle">Drive</span>'}
+function loadDrive(){
+  fetch('drive-files.json',{cache:'no-store'}).then(function(r){
+    if(!r||!r.ok)throw new Error('no manifest');
+    return r.json();
+  }).then(function(d){
+    if(d&&d.modules){drive=d.modules;lsSet('drive',drive)}
+    driveReady=true;softRender();
+  }).catch(function(){driveReady=true});
+}
+function drivePanel(){
+  var list=driveFor(state.mod);
+  if(!list.length)return '';
+  var h='<div class="panel"><h2 style="margin-top:0">From Google Drive <span class="lvl">'+list.length+'</span></h2><div class="by">These files sit in the module folder on Drive. New files show up after the next sync.</div>';
+  list.forEach(function(f){
+    var pdf=/pdf/i.test(f.mime||'')||/\.pdf($|\?)/i.test(f.name||'');
+    h+='<div class="item"><div style="min-width:0"><h3 dir="auto">'+esc(f.name||'file')+' '+driveTag()+'</h3><p>'+(f.modified?esc(fmtAt(Date.parse(f.modified))):'')+(f.size?' &middot; '+fmt(f.size):'')+'</p></div><div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;flex:none">'+
+      (pdf?'<button class="add sm" data-a="dview" data-id="'+esc(f.id)+'">View</button>':'')+
+      '<a class="ghost" href="'+esc(f.download||f.view||'')+'" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">Download</a></div></div>';
+  });
+  return h+'</div>';
+}
+/* ---------- first-run tour ---------- */
+var tourStep=-1,tourInit=false;
+var TOUR=[
+  {t:'Your modules',b:'Open a module to see its tabs. Each tab holds that module\u2019s files, quizzes and notes.'},
+  {t:'Read files here',b:'Tap View on any PDF to read it inside the app: zoom, page numbers, and a download button if you want the file.'},
+  {t:'Your notes',b:'In Notes you can write or draw with your finger. They stay on your account, and you can export all of them to one PDF.'},
+  {t:'Ask the team',b:'Direct Messages goes straight to the team. Announcements and polls show up on the home page.'}
+];
+function tourSeen(){return !!(ex&&ex.tour)||!!lsGet('tour')}
+function tourDone(){
+  tourStep=-1;
+  lsSet('tour',1);
+  if(exReady){if(!ex.tour)ex.tour=Date.now();saveEx()}
+  render();
+}
+function tourHtml(){
+  if(tourStep<0||tourStep>=TOUR.length)return '';
+  var st=TOUR[tourStep],last=tourStep===TOUR.length-1;
+  return '<div id="tour" style="position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:58;max-width:520px;margin:0 auto;background:var(--card);border:1px solid var(--accent);border-radius:16px;box-shadow:0 12px 36px rgba(20,30,60,.24);padding:14px">'+
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span class="by">'+(tourStep+1)+' of '+TOUR.length+'</span><button class="ghost" data-a="tskip">Skip</button></div>'+
+    '<b style="display:block;margin-top:6px;font-size:16px">'+esc(st.t)+'</b>'+
+    '<div dir="auto" style="margin-top:4px">'+esc(st.b)+'</div>'+
+    '<div class="row" style="margin-top:12px"><button class="add sm" data-a="tnext">'+(last?'Got it':'Next')+'</button></div></div>';
+}
 /* ---------- completion: done ticks and the module certificate ---------- */
 function isDone(id){return !!(ex&&ex.done&&ex.done[id])}
 function doneBtn(id){
@@ -1031,7 +1080,7 @@ function homeHtml(){
   h+='<div class="panel" style="margin-top:12px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b>Your progress</b><b style="color:var(--accent);font-size:19px">'+p.pct+'%</b></div><div class="pbar" style="margin-top:8px"><i style="width:'+p.pct+'%"></i></div><div class="by" style="margin-top:8px">'+(p.stats||'Finish a quiz or a flashcard round to start your progress.')+'</div></div>';
   h+='<button class="dm" data-a="open" data-id="dm" style="margin-top:12px">'+I.chat+'<div><b>Direct Messages'+(dmn?' <span class="bdg">'+dmn+' new</span>':'')+'</b><span>Message the team</span></div></button>';
   h+=examCard();
-  h+='<div class="row" style="margin-top:10px">'+(!isAdmin?'<button class="ghost" data-a="open" data-id="mist">Mistakes'+(misCount()?' ('+misCount()+')':'')+'</button>':'')+'<button class="ghost" data-a="open" data-id="polls">Polls'+(pu?' ('+pu+')':'')+'</button><button class="ghost" data-a="open" data-id="ann">Announcements'+(un?' ('+un+')':'')+'</button></div>';
+  h+='<div class="row" style="margin-top:10px">'+(!isAdmin?'<button class="ghost" data-a="open" data-id="mist">Mistakes'+(misCount()?' ('+misCount()+')':'')+'</button>':'')+'<button class="ghost" data-a="open" data-id="polls">Polls'+(pu?' ('+pu+')':'')+'</button><button class="ghost" data-a="open" data-id="ann">Announcements'+(un?' ('+un+')':'')+'</button>'+(isAdmin?'<button class="ghost" data-a="tshow">Show tour</button>':'')+'</div>';
   h+='<h2 style="margin-top:18px">Modules</h2><input id="hs" class="hsearch" type="search" placeholder="Search all questions, cards and notes" dir="auto" value="'+esc(sq)+'"><div id="sres">'+searchHtml(sq)+'</div><div class="grid">';
   MODULES.forEach(function(m){var n=count(m);
     h+='<button class="mod" data-a="open" data-id="'+m+'"><div class="t">'+m+I.doc+'</div><div class="n">'+(!loaded?(failed?'Not connected':'Loading…'):(n?n+(n===1?' item':' items'):'No items yet'))+'</div></button>'});
@@ -1497,7 +1546,9 @@ function render(){
   else if(state.mod==='ann')h=annHtml();
   else if(state.mod==='notes')h=notesHtml();
   else h=moduleHtml();
+  if(exReady&&!tourSeen()&&!tourInit&&state.mod==='home'&&authState==='in'){tourInit=true;tourStep=0}
   if(gpop)h+=glossPopHtml();
+  if(tourStep>=0)h+=tourHtml();
   v.innerHTML=h;
   if(state.mod!=='home'&&state.mod!=='polls'&&state.mod!=='ann'&&state.mod!=='dm'&&state.mod!=='mist'&&state.mod!=='owner')glossify();
   if(state.mod==='notes'&&nd&&nd.kind==='draw')ndPaint();
@@ -1582,6 +1633,16 @@ document.addEventListener('click',function(e){
   else if(a==='gimport')importGloss()
   else if(a==='exseed')seedExams()
   else if(a==='done')toggleDone(id)
+  else if(a==='dview'){
+    var df=driveFor(state.mod).filter(function(x){return x.id===id})[0];
+    if(df){
+      if(df.direct)pvOpen({id:'d'+df.id,title:df.name,fileType:df.mime||'application/pdf',fileName:df.name,url:df.direct},1);
+      else window.open(df.view||df.download,'_blank','noopener');
+    }
+  }
+  else if(a==='tnext'){if(tourStep>=TOUR.length-1)tourDone();else{tourStep++;render()}}
+  else if(a==='tskip')tourDone()
+  else if(a==='tshow'){tourStep=0;render()}
   else if(a==='cert')showCert(state.mod)
   else if(a==='cont'){
     var ci0=items.filter(function(x){return x.id===id})[0],cc0=contGet(state.mod);
@@ -1853,6 +1914,7 @@ FB.start(async function(info){
     var cP=lsGet('polls');if(cP&&cP.length){polls=cP;pollsReady=true}
     var cG=lsGet('gloss');if(cG&&cG.length){gloss=cG;gReady=true}
     var cX=lsGet('exams');if(cX&&cX.length){exams=cX;examsReady=true}
+    var cD=lsGet('drive');if(cD)drive=cD;
     ofRefresh();
     if(!isAdmin){try{var bs=await db.doc('blocked/'+(authEmail||'').toLowerCase()).get();if(bs.exists){blockedMe=true;render();return}}catch(e){}}
     try{var ps=await db.doc('profiles/'+me).get();if(ps.exists){profAt=ps.data().at||0;}if(ps.exists&&ps.data().u){username=ps.data().u;lsSet('un',username)}else{gate=true;var pu='';try{pu=localStorage.getItem('mv_pend_un')||''}catch(e){}if(/^[\p{L}\p{N}_.]{3,20}$/u.test(pu)){try{await db.doc('profiles/'+me).set({u:pu,email:(authEmail||'').toLowerCase(),n:authName||'',at:profAt||Date.now(),seen:Date.now()});username=pu;gate=false;profAt=profAt||Date.now();try{localStorage.removeItem('mv_pend_un')}catch(e){}}catch(e){}}}}catch(e){var cu=lsGet('un');if(cu)username=cu}
@@ -1868,6 +1930,7 @@ FB.start(async function(info){
     db.collection('announcements').orderBy('at','desc').onSnapshot(function(snap){
       anns=snap.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});annsReady=true;annsErr=false;lsSet('anns',anns);softRender();
     },function(){annsReady=true;annsErr=true;render()});
+    loadDrive();
     db.collection('exams').onSnapshot(function(snap){
       exams=snap.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});examsReady=true;lsSet('exams',exams);softRender();
     },function(){examsReady=true;softRender()});

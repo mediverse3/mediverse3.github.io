@@ -1,0 +1,40 @@
+name: Drive sync
+
+# Refreshes drive-files.json from the Google Drive folders in drive-folders.json.
+# Needs one repository secret: DRIVE_API_KEY (Drive API key, read-only, restricted
+# to this project's APIs; restrict it by HTTP referrer to the site's domain).
+
+on:
+  schedule:
+    - cron: '17 4 * * *'   # once a day, 04:17 UTC
+  workflow_dispatch: {}     # manual run from the Actions tab
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build the manifest
+        env:
+          DRIVE_API_KEY: ${{ secrets.DRIVE_API_KEY }}
+        run: node scripts/drive-sync.mjs
+
+      - name: Commit drive-files.json if it changed
+        run: |
+          if [ -z "$(git status --porcelain drive-files.json)" ]; then
+            echo "No change."
+            exit 0
+          fi
+          git config user.name "mediverse-drive-sync"
+          git config user.email "actions@users.noreply.github.com"
+          git add drive-files.json
+          git commit -m "Drive sync: refresh drive-files.json"
+          git push
