@@ -117,9 +117,19 @@ function registerPush(force){
   }).catch(function(){});
 }
 var actx=null;
+function isSilent(){return !!lsGet('silent')}
+function setSilent(v){
+  lsSet('silent',!!v);
+  try{caches.open('mv-prefs').then(function(c){return v?c.put('mv-silent',new Response('1')):c.delete('mv-silent')}).catch(function(){})}catch(e){}
+}
+function themeMode(){var t=lsGet('theme');return t==='dark'||t==='light'?t:'auto'}
+function applyTheme(t){var r=document.documentElement;if(t==='dark'||t==='light')r.dataset.theme=t;else delete r.dataset.theme}
+function setTheme(t){lsSet('theme',t);applyTheme(t)}
+applyTheme(themeMode());
 function unlockAudio(){try{if(!actx)actx=new (window.AudioContext||window.webkitAudioContext)();if(actx.state==='suspended')actx.resume()}catch(e){}}
 ['click','touchstart','keydown'].forEach(function(ev){document.addEventListener(ev,unlockAudio,{passive:true})});
 function beep(){
+  if(isSilent())return;
   try{
     if(!actx||actx.state!=='running')return;
     var o=actx.createOscillator(),g=actx.createGain(),t=actx.currentTime;
@@ -131,7 +141,8 @@ function beep(){
 }
 function pushNote(title,body){
   if(!('Notification' in window)||Notification.permission!=='granted')return;
-  var opt={body:body,icon:'icon-192.png',badge:'icon-192.png',vibrate:[200,100,200],tag:'mv-dm',renotify:true};
+  var opt={body:body,icon:'icon-192.png',badge:'icon-192.png',tag:'mv-dm',renotify:true};
+  if(isSilent())opt.silent=true;else opt.vibrate=[200,100,200];
   if('serviceWorker' in navigator&&navigator.serviceWorker.ready){
     navigator.serviceWorker.ready.then(function(r){return r.showNotification(title,opt)}).catch(function(){try{new Notification(title,opt)}catch(e){}});
   }else{try{new Notification(title,opt)}catch(e){}}
@@ -267,6 +278,7 @@ function nav(){
   list.push(['polls','Polls',I.poll]);
   list.push(['ann','Announcements',I.bell]);
   list.push(['notes','Notes',I.pen]);
+  list.push(['profile','Profile','<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>']);
   if(isAdmin)list.push(['owner','Owner',I.doc]);
   list=list.concat(MODULES.map(function(m){return[m,m,I.doc]}));
   var un=unreadList().length,pu=pollsToVote(),an=unreadAnn();
@@ -1113,6 +1125,24 @@ function homeProgress(){
   parts.forEach(function(x){val+=x.v*x.w;wsum+=x.w});
   return {pct:wsum?Math.max(0,Math.min(100,Math.round(val/wsum))):0,stats:parts.map(function(x){return x.t}).join(' · ')};
 }
+function profileHtml(){
+  var perm=('Notification' in window)?Notification.permission:'unsupported';
+  var tm=themeMode(),sil=isSilent();
+  function seg(a,val,lab,on){return '<button class="pill" data-a="'+a+'" data-id="'+val+'" aria-pressed="'+on+'">'+lab+'</button>'}
+  var ini=((username||authName||authEmail||'?').replace(/^@/,'').charAt(0)||'?').toUpperCase();
+  var h='<div class="panel" style="margin-top:16px;display:flex;gap:14px;align-items:center"><div style="width:56px;height:56px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-size:24px;font-weight:700;flex:none">'+esc(ini)+'</div><div style="min-width:0"><h1 style="margin:0;font-size:20px" dir="auto">'+(username?'@'+esc(username):esc(authName||'Your profile'))+'</h1><div class="by" dir="ltr" style="overflow-wrap:anywhere">'+esc(authEmail||'')+'</div><span class="lvl">'+(isAdmin?'Admin':'Student')+'</span></div></div>';
+  h+='<div class="panel"><h2 style="margin-top:0">Appearance</h2><div class="by" style="margin-bottom:8px">Choose how Mediverse looks on this device.</div><div style="display:flex;gap:8px;flex-wrap:wrap">'+seg('ptheme','auto','Automatic',tm==='auto')+seg('ptheme','light','Light',tm==='light')+seg('ptheme','dark','Dark',tm==='dark')+'</div></div>';
+  var st=perm==='granted'?'On':perm==='denied'?'Blocked':perm==='default'?'Off':'Not supported on this browser';
+  h+='<div class="panel"><h2 style="margin-top:0">Notifications</h2><div class="by">Status: <b>'+st+'</b>'+(perm==='granted'?' (even when the app is closed)':'')+'</div>';
+  if(perm==='default')h+='<div class="row" style="margin-top:10px"><button class="add" data-a="alerts">🔔 Turn on alerts</button></div>';
+  if(perm==='denied')h+='<div class="by" style="margin-top:8px">Alerts are blocked. Open your browser settings → Site settings → Notifications, allow this site, then reload.</div>';
+  h+='<div class="by" style="margin:12px 0 8px">Sound and vibration on this device:</div><div style="display:flex;gap:8px;flex-wrap:wrap">'+seg('psilent','0','🔔 With sound',!sil)+seg('psilent','1','🔕 Silent',sil)+'</div></div>';
+  if(!isAdmin){var p=progress(),hp=homeProgress();
+    h+='<div class="panel"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><h2 style="margin:0">My progress</h2><b style="color:var(--accent);font-size:19px">'+hp.pct+'%</b></div><div class="pbar" style="margin-top:8px"><i style="width:'+hp.pct+'%"></i></div><div class="by" style="margin-top:8px">'+(hp.stats||'Finish a quiz or a flashcard round to start your progress.')+'</div><div class="by" style="margin-top:6px">Level: <b>'+esc(p.lvl)+'</b> · Quizzes done '+p.done+' / '+p.tq+' · accuracy '+p.acc+'%'+(exReady?' · Streak '+streak()+' day'+(streak()===1?'':'s'):'')+'</div></div>';
+  }
+  h+='<div class="panel" style="display:grid;gap:10px"><button class="ghost" id="who">✏️ Change username</button><button class="add" id="signout" style="justify-self:stretch">Sign out</button></div>';
+  return h;
+}
 function homeHtml(){
   var g=firstName(),p=homeProgress();
   var un=unreadAnn(),pu=pollsToVote(),dmn=unreadList().length;
@@ -1586,17 +1616,18 @@ function render(){document.body.classList.toggle('booting',authState==='loading'
   else if(state.mod==='polls')h=pollsHtml();
   else if(state.mod==='ann')h=annHtml();
   else if(state.mod==='notes')h=notesHtml();
+  else if(state.mod==='profile')h=profileHtml();
   else h=moduleHtml();
   if(exReady&&!tourSeen()&&!tourInit&&state.mod==='home'&&authState==='in'){tourInit=true;tourStep=0}
   if(gpop)h+=glossPopHtml();
   if(tourStep>=0)h+=tourHtml();
   v.innerHTML=h;
-  if(state.mod!=='home'&&state.mod!=='polls'&&state.mod!=='ann'&&state.mod!=='dm'&&state.mod!=='mist'&&state.mod!=='owner')glossify();
+  if(state.mod!=='home'&&state.mod!=='polls'&&state.mod!=='ann'&&state.mod!=='dm'&&state.mod!=='mist'&&state.mod!=='owner'&&state.mod!=='profile')glossify();
   if(state.mod==='notes'&&nd&&nd.kind==='draw')ndPaint();
   offBanner();
 }
 function softRender(){var a=document.activeElement;if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&document.getElementById('view').contains(a))return;render()}
-function go(m){if(nd)ndFlush();logAct('Opened '+(m==='dm'?'Direct Messages':m==='owner'?'Owner page':m==='mist'?'Mistakes notebook':m==='polls'?'Polls':m==='ann'?'Announcements':m==='notes'?'Notes':m));state.mod=m;state.tab=null;state.subj=null;state.sec='';if(m==='dm'&&!isAdmin&&me)watchThread(me);render();window.scrollTo(0,0)}
+function go(m){if(nd)ndFlush();logAct('Opened '+(m==='dm'?'Direct Messages':m==='owner'?'Owner page':m==='mist'?'Mistakes notebook':m==='polls'?'Polls':m==='ann'?'Announcements':m==='notes'?'Notes':m==='profile'?'Profile':m));state.mod=m;state.tab=null;state.subj=null;state.sec='';if(m==='dm'&&!isAdmin&&me)watchThread(me);render();window.scrollTo(0,0)}
 
 /* ---------- events ---------- */
 document.addEventListener('click',function(e){
@@ -1609,8 +1640,9 @@ document.addEventListener('click',function(e){
     var yh=b.id==='ysign';sm.textContent=yh?'Opening Yahoo…':'Opening Google…';
     (yh?FB.signInYahoo():FB.signIn()).catch(function(err){sm.textContent=(yh&&err&&err.code==='auth/operation-not-allowed'?'Yahoo sign-in is not enabled yet. ':'Sign-in failed. ')+((err&&err.message)||'')});return}
   if(b.id==='signout'){if(confirm('Sign out of Mediverse?'))FB.signOut().then(function(){location.reload()}).catch(function(){location.reload()});return}
+  if(b.id==='who'&&state.mod!=='profile'&&document.getElementById('who')===b){go('profile');return}
   if(b.id==='who'){gate=true;gateMsg='';render();var u=document.getElementById('un');if(u)u.focus();return}
-  if(b.id==='theme'){var r=document.documentElement,dark=r.dataset.theme?r.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;r.dataset.theme=dark?'light':'dark';return}
+  if(b.id==='theme'){var r=document.documentElement,dark=r.dataset.theme?r.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;setTheme(dark?'light':'dark');return}
   var a=b.dataset.a,id=b.dataset.id;
   if(a==='skipgate'){gate=false;render()}
   else if(a==='open')go(id);
@@ -1736,6 +1768,8 @@ document.addEventListener('click',function(e){
   else if(a==='reset'){qa[id]={};tmStart(id);render()}
   else if(a==='flip'){var f=fc[id]=fc[id]||{i:0,flip:false};f.flip=!f.flip;render()}
   else if(a==='next'||a==='prev'){var f2=fc[id]=fc[id]||{i:0,flip:false},it2=items.filter(function(x){return x.id===id})[0],n2=(it2&&it2.cards.length)||1;f2.i=(f2.i+(a==='next'?1:n2-1))%n2;f2.flip=false;render()}
+  else if(a==='ptheme'){setTheme(b.dataset.id);render()}
+  else if(a==='psilent'){setSilent(b.dataset.id==='1');render()}
   else if(a==='alerts'){try{Notification.requestPermission().then(function(){registerPush(true);render()})}catch(e){}}
   else if(a==='thr'){state.dmId=id;watchThread(id);render()}
   else if(a==='addhere'){state.o.mod=state.mod;state.o.tab=state.tab;state.o.subj=state.subj||'';state.o.sec=state.sec;go('owner')}
