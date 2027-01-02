@@ -21,7 +21,7 @@ jobs:
       - name: Build the manifest
         env:
           DRIVE_API_KEY: ${{ secrets.DRIVE_API_KEY }}
-        run: node scripts/drive-sync.mjs
+        run: node drive-sync.mjs
 
       - name: Commit drive-files.json if it changed
         run: |
