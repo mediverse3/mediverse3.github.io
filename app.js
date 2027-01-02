@@ -1530,10 +1530,10 @@ function gateHtml(){
    '<form id="ug"><input id="un" placeholder="username" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" dir="auto" required value="'+esc(username)+'"><div class="by">3 to 20 characters: letters, numbers, dot or underscore.</div><button class="add" type="submit">Enter</button><div class="by" role="status" id="gmsg">'+esc(gateMsg)+'</div></form>'+
    (gateMsg&&/view-only/.test(gateMsg)?'<button class="ghost" style="margin-top:10px" data-a="skipgate">Continue as viewer</button>':'')+'</div>';
 }
-function render(){
+function render(){document.body.classList.toggle('booting',authState==='loading');
     var sob=document.getElementById('signout');if(sob)sob.hidden=authState!=='in';
   var wb=document.getElementById('who');if(wb){wb.hidden=!username;wb.textContent=username?'@'+username:''}
-  if(authState==='loading'){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML='<div class="empty" style="padding:60px 0"><span>Loading…</span></div>';return}
+  if(authState==='loading'){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML='<div class="boot"><img src="icon-192.png" alt="" width="112" height="112"><b>Mediverse</b><div class="bar"><i></i></div></div>';return}
   if(blockedMe){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML='<div class="gate panel"><h1>Access removed</h1><p class="sub">The Mediverse team removed access for this account. If you think this is a mistake, contact the team.</p><button class="add" id="signout" style="width:100%">Sign out</button></div>';return}
   if(authState==='out'){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML=signinHtml();return}
   if(gate){document.getElementById('tabs').innerHTML='';document.getElementById('view').innerHTML=gateHtml();return}

@@ -132,7 +132,18 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--gold);outline-of
 .mynote textarea{width:100%;min-height:80px;margin-top:6px;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--card);color:var(--fg);font:inherit}
 nav.tabs:empty{display:none}nav.tabs{background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 .offl{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:50;background:#b3261e;color:#fff;border-radius:12px;padding:12px 14px;font-weight:600;font-size:13px;text-align:center;box-shadow:0 4px 16px rgba(0,0,0,.25)}.offl[hidden]{display:none}.offbox{text-align:center;padding:60px 16px;color:var(--muted)}.offbox b{display:block;color:var(--fg);font-size:16px;margin-bottom:6px}.offbox button{margin-top:14px;background:var(--accent);color:#fff;border:0;border-radius:10px;padding:10px 18px;font-weight:600}
-</style></head><body>
+
+/* loading screen */
+.boot{min-height:70vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center}
+.boot img{width:112px;height:112px;border-radius:50%;box-shadow:0 10px 30px rgba(16,29,50,.22),0 0 0 3px #C6A66B;animation:bootp 1.8s ease-in-out infinite}
+.boot b{font-family:Georgia,'DejaVu Serif',serif;font-size:22px;letter-spacing:.5px}
+.boot .bar{width:140px;height:3px;border-radius:3px;background:var(--line);overflow:hidden}
+.boot .bar i{display:block;height:100%;width:40%;background:var(--accent);border-radius:3px;animation:bootb 1.3s ease-in-out infinite}
+@keyframes bootp{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+@keyframes bootb{0%{transform:translateX(-110%)}100%{transform:translateX(360%)}}
+@media (prefers-reduced-motion:reduce){.boot img,.boot .bar i{animation:none}}
+.booting header.bar{display:none}
+</style></head><body class="booting"><script>setTimeout(function(){document.body.classList.remove("booting")},12000)</script>
 <div class="wrap">
   <header class="bar">
     <img class="logo" src="logo.png" alt="Mediverse MNU logo" width="34" height="34">
@@ -142,7 +153,7 @@ nav.tabs:empty{display:none}nav.tabs{background:color-mix(in srgb,var(--bg) 86%,
     <button class="icon-btn" id="theme" aria-label="Toggle dark mode"><svg viewBox="0 0 24 24"><path d="M21 13A9 9 0 1111 3a7 7 0 0010 10z"/></svg></button>
   </header>
   <nav class="tabs" id="tabs" aria-label="Modules"></nav>
-  <main id="view"></main>
+  <main id="view"><div class="boot"><img src="icon-192.png" alt="" width="112" height="112"><b>Mediverse</b><div class="bar"><i></i></div></div></main>
 </div>
 
 
